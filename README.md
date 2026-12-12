@@ -6,9 +6,9 @@
 
 [**下載 Windows x64 版（ZIP）**](https://github.com/NikoLu313/HsuHouseOfTheDead-Public/releases/download/v0.5.2/HsuHouseOfTheDead-v0.5.2-win64.zip) · [版本說明與 SHA-256](https://github.com/NikoLu313/HsuHouseOfTheDead-Public/releases/tag/v0.5.2)
 
-![第一大關實機短預覽：在雨夜月臺打字迎敵，接著挑戰首領](media/station-preview.gif)
+[**看 v0.5.2 的 30 秒實機預告**](media/station-trailer.mp4?raw=true)（MP4，有聲，約 27 MB）
 
-[**看 9 秒實機預告（MP4，有聲）**](media/station-trailer.mp4) · 取自早期試玩版，v0.5.2 的首領戰已改為長文。
+在月臺按下首鍵鎖定怪物，到古堡挑戰一字一怪的屍潮，再自選首領打長文。最後，從終印機甲手裡拿回那張回程車票。
 
 ## 三個地方，九關打到底
 
