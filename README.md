@@ -4,7 +4,7 @@
 
 《許氏鬼屋》是用**許氏注音鍵位**迎戰怪物的繁體中文打字遊戲。怪會從兩側逼近：先按詞牌上的首鍵鎖定，打完一個字把牠擊退，打完整個詞就能擊倒牠。首領貼到眼前時，換你在倒數結束前打完一句故事。
 
-[**下載 Windows x64 版**](https://github.com/NikoLu313/HsuHouseOfTheDead-Public/releases/download/v0.5.2/HsuHouseOfTheDead.exe) · [版本說明與 SHA-256](https://github.com/NikoLu313/HsuHouseOfTheDead-Public/releases/tag/v0.5.2)
+[**下載 Windows x64 版（ZIP）**](https://github.com/NikoLu313/HsuHouseOfTheDead-Public/releases/download/v0.5.2/HsuHouseOfTheDead-v0.5.2-win64.zip) · [版本說明與 SHA-256](https://github.com/NikoLu313/HsuHouseOfTheDead-Public/releases/tag/v0.5.2)
 
 ![第一大關實機短預覽：在雨夜月臺打字迎敵，接著挑戰首領](media/station-preview.gif)
 
@@ -38,7 +38,9 @@
 
 ## Windows 直接玩
 
-下載上方的 `HsuHouseOfTheDead.exe`，雙擊後即可遊玩。素材和執行環境已經包在檔案裡。
+下載上方的 `HsuHouseOfTheDead-v0.5.2-win64.zip`，先解壓縮整個檔案，再雙擊 `HsuHouseOfTheDead.exe`。遊戲已內含素材與執行環境，無須安裝 Godot。
+
+在 Releases 頁面請選有 `win64` 的 ZIP。標示為 `Source code` 的檔案供開發者使用。
 
 ## 用原始碼啟動
 
