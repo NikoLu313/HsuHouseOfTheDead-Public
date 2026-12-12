@@ -9,9 +9,13 @@ var entry := 0
 var elapsed := 0.0
 var atlas := AtlasTexture.new()
 var entries: Array[Dictionary] = []
+var hint_fade: Tween
 
 
 func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	%Page.gui_input.connect(_on_art_input)
+	%ZoomView.gui_input.connect(_on_art_input)
 	%Return.pressed.connect(closed.emit)
 	%Previous.pressed.connect(_turn.bind(-1))
 	%Next.pressed.connect(_turn.bind(1))
@@ -22,7 +26,36 @@ func _ready() -> void:
 func open() -> void:
 	show()
 	_select_stage(stage)
-	%Next.grab_focus()
+	_set_zoomed(false)
+
+
+func _on_art_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
+		accept_event()
+		_set_zoomed(not %ZoomView.visible)
+
+
+func _set_zoomed(zoomed: bool) -> void:
+	%ZoomView.visible = zoomed
+	$Margin.visible = not zoomed
+	if not zoomed:
+		%Next.grab_focus()
+		return
+	_sync_zoom()
+	var hint := $ZoomView/ZoomHint
+	if hint_fade:
+		hint_fade.kill()
+	hint.modulate.a = 1.0
+	hint_fade = create_tween()
+	hint_fade.tween_property(hint, "modulate:a", 0.0, 0.4).set_delay(2.4)
+
+
+func _sync_zoom() -> void:
+	%ZoomScenery.visible = %Actor.visible
+	%ZoomScenery.texture = %Backdrop.texture if %Actor.visible else null
+	var art: TextureRect = %Actor if %Actor.visible else %Backdrop
+	%ZoomImage.texture_filter = art.texture_filter
+	%ZoomImage.texture = art.texture
 
 
 func _tab(row: Container, caption: String, action: Callable) -> Button:
@@ -88,6 +121,8 @@ func _select_entry(index: int) -> void:
 		atlas.atlas = data.sheet
 		%Actor.texture = atlas
 	_draw_frame()
+	if %ZoomView.visible:
+		_sync_zoom()
 
 
 func _process(delta: float) -> void:
@@ -115,13 +150,20 @@ func _draw_frame() -> void:
 		else:
 			%Backdrop.texture = data.boss.attack
 			%Pose.text = data.boss.attack_name
+		if %ZoomView.visible:
+			%ZoomImage.texture = %Backdrop.texture
 	else:
 		%Pose.text = ""
 
 
 func handle_key(key: int) -> bool:
 	match key:
-		KEY_ESCAPE: closed.emit()
+		KEY_ESCAPE:
+			if %ZoomView.visible:
+				_set_zoomed(false)
+			else:
+				closed.emit()
+		KEY_SPACE: _set_zoomed(not %ZoomView.visible)
 		KEY_LEFT: _turn(-1)
 		KEY_RIGHT: _turn(1)
 		KEY_PAGEUP: _select_stage(stage - 1)

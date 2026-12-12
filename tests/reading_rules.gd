@@ -1,0 +1,192 @@
+extends SceneTree
+
+const Game := preload("res://scripts/level_game.gd")
+const Rules := preload("res://scripts/reading_rules.gd")
+# 驗收以詞在遊戲裡實際亮牌的讀音為準，避免共用表有收，某一套出題仍漏用。
+const REQUIRED := {
+	"波": "ㄅㄛ/ㄆㄛ", "爪": "ㄓㄨㄚˇ/ㄓㄠˇ", "血": "ㄒㄧㄝˇ/ㄒㄩㄝˋ",
+	"熄": "ㄒㄧˊ/ㄒㄧ", "夾": "ㄐㄧㄚˊ/ㄐㄧㄚ", "穴": "ㄒㄩㄝˋ/ㄒㄩㄝˊ",
+	"廣播": "ㄍㄨㄤˇ ㄅㄛˋ/ㄅㄛ", "玻璃": "ㄅㄛ ㄌㄧˊ/˙ㄌㄧ",
+	"露出": "ㄌㄡˋ/ㄌㄨˋ ㄔㄨ", "空白": "ㄎㄨㄥˋ/ㄎㄨㄥ ㄅㄞˊ",
+	"空位": "ㄎㄨㄥˋ/ㄎㄨㄥ ㄨㄟˋ", "轉動": "ㄓㄨㄢˇ/ㄓㄨㄢˋ ㄉㄨㄥˋ",
+	"帆布": "ㄈㄢˊ/ㄈㄢ ㄅㄨˋ", "燈芯": "ㄉㄥ ㄒㄧㄣ/ㄒㄧㄣˋ",
+	"碼頭": "ㄇㄚˇ ˙ㄊㄡ/ㄊㄡˊ", "霧氣": "ㄨˋ ㄑㄧˋ/˙ㄑㄧ", "扶手": "ㄈㄨˊ ㄕㄡˇ/˙ㄕㄡ"
+}
+
+var failures := 0
+var tested := 0
+var covered := {}
+
+
+func _initialize() -> void:
+	call_deferred("run")
+
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		if failures <= 12:
+			push_error(message)
+
+
+func verify_text(text: String, reading: String) -> int:
+	var syllables := reading.split(" ")
+	check(text.length() == syllables.size(), "Length mismatch: " + text)
+	if text.length() != syllables.size():
+		return 0
+	var variants := 1
+	for syllable in syllables:
+		var options := syllable.split("/")
+		variants = maxi(variants, options.size())
+		for option in options:
+			if option.is_empty():
+				check(false, "Empty reading: " + text)
+				return 0
+			for symbol in option:
+				if not Game.HSU.has(symbol):
+					check(false, "Unmapped symbol: " + text + " " + symbol)
+					return 0
+	for word: String in REQUIRED:
+		var offset := text.find(word)
+		while offset >= 0:
+			covered[word] = true
+			var expected: PackedStringArray = REQUIRED[word].split(" ")
+			for i in expected.size():
+				for variant in expected[i].split("/"):
+					check(variant in syllables[offset + i].split("/"), text + " missing " + variant)
+			offset = text.find(word, offset + 1)
+	return variants
+
+
+func first_keys(g: Game, card: Dictionary) -> Array:
+	var result := []
+	for option in card.readings[0].split("/"):
+		var key: String = g._keys_for_reading(option)[0]
+		if key not in result:
+			result.append(key)
+	return result
+
+
+func check_front(g: Game) -> void:
+	var used := {}
+	for enemy in g.enemies:
+		if enemy.slot < 0:
+			continue
+		var starts := first_keys(g, enemy)
+		check(enemy.first_key == starts[0] and enemy.first_keys == starts, "Wrong keys: " + enemy.word)
+		for key in starts:
+			check(not used.has(key), "Two lit cards share " + key)
+			used[key] = true
+			check(g.nearest_enemy(key).get("id") == enemy.id, "Unreachable card: " + enemy.word)
+
+
+func type_card(g: Game, card: Dictionary, variant: int) -> void:
+	for i in card.readings.size():
+		var options: PackedStringArray = card.readings[i].split("/")
+		var reading := options[variant % options.size()]
+		for key in g._keys_for_reading(reading):
+			if not g.press(key):
+				check(false, "Rejected " + reading + " in " + card.word)
+				return
+		check(card.char_index == i + 1, "Did not advance " + card.word)
+		tested += 1
+
+
+func play_bank(stage: int, endless: bool) -> int:
+	var g := Game.new()
+	g.start(stage)
+	var bank := Game.EndlessHorde.new(Game.STAGES[stage].world).bank if endless else g._wave_bank()
+	for word: String in bank:
+		for variant in verify_text(word, bank[word]):
+			if endless:
+				g.start_horde(stage, word)
+				g.advance(Game.WALK_IN_TIME + 0.01)
+			else:
+				g.start(stage, word)
+				g.advance(2.5)
+			var card := g.nearest_enemy()
+			if card.get("word") != word:
+				check(false, "Opening word missing: " + word)
+				continue
+			check(" ".join(card.readings) == bank[word], "Changed reading: " + word)
+			check_front(g)
+			type_card(g, card, variant)
+			check(g.kills == 1, "Card incomplete: " + word)
+	return bank.size()
+
+
+func play_boss(stage: int, form: int) -> int:
+	var g := Game.new()
+	g.start_boss_challenge(stage, form)
+	var articles: Array = Game.CampaignLexicon.PASSAGES[g.boss_id]
+	for article: Array in articles:
+		var variants := 1
+		for line: Array in article:
+			variants = maxi(variants, verify_text(line[0], Rules.resolve(line[0], line[1])))
+		for variant in variants:
+			g.start_boss_challenge(stage, form)
+			g.passage = article.duplicate(true)
+			g.advance(g.intro_duration())
+			for line: Array in article:
+				g.advance(0.8)
+				var actual := PackedStringArray()
+				var used := {}
+				for card in g.boss_cards:
+					actual.append_array(PackedStringArray(card.readings))
+					for key in first_keys(g, card):
+						check(not used.has(key), "Dual card collision: " + line[0])
+						used[key] = true
+				check(" ".join(actual) == Rules.resolve(line[0], line[1]), "Lost reading: " + line[0])
+				# 四臂排字偶先打右牌，走過實際選牌流程。
+				for i in range(g.boss_cards.size() - 1, -1, -1):
+					type_card(g, g.boss_cards[i], variant)
+				check(g.boss_phase == "hurt", "Boss line incomplete: " + line[0])
+				g.advance(Game.BOSS_HURT_TIME + 0.01)
+	return articles.size()
+
+
+func check_wave_lock() -> void:
+	for opening in ["波", "瓶", "貝"]:
+		for key in ["b", "p"]:
+			var g := Game.new()
+			g.start_horde(Game.Campaign.stage_for_id("wharf"), opening)
+			g.horde.deck = ["波", "瓶", "貝", "海", "潮", "船", "岸", "錨", "網"]
+			g.advance(0.7)
+			if opening != "波":
+				g.advance(1.5)
+				check_front(g)
+				check(g.nearest_enemy(key).get("word") != "波", "波 collided with " + opening)
+				break
+			check(g.press(key) and g.target_id == 1, "波 not selected with " + key)
+			g.advance(1.5)
+			check_front(g)
+			check(g.nearest_enemy("h").get("word") == "海", "Expected 海 beside 波")
+			check(g.target_id == 1 and g.typed == [key], "Refill reset input")
+			check(g.press("h") and g.target_id == 1 and g.press(" "), "波 switched to 海")
+			check(g.kills == 1 and g.target_id == -1, "Wave reading did not finish")
+			g.advance(0.5)
+			check_front(g)
+
+
+func run() -> void:
+	seed(508)
+	var context := "ㄓㄢˋ ㄓㄤˇ ㄅㄚˇ ㄔㄤˊ ㄓㄣ ㄨㄤˇ ㄏㄨㄟˊ ㄅㄛ"
+	check(Rules.resolve("站長把長針往回撥", context) == context, "Merged different meanings of 長")
+	check(Rules.resolve("一行行李", "ㄧ ㄏㄤˊ ㄒㄧㄥˊ ㄌㄧˇ") == "ㄧ ㄏㄤˊ ㄒㄧㄥˊ ㄌㄧˇ", "Merged 行")
+	check(Rules.resolve("璃", "ㄌㄧˊ", true) == "ㄌㄧˊ", "Leaked a contextual neutral tone")
+	check_wave_lock()
+	var words := 0
+	var glyphs := 0
+	var articles := 0
+	for stage in Game.STAGES.size():
+		if stage < Game.Campaign.FINAL_STAGE:
+			words += play_bank(stage, false)
+			if stage % 3 == 0:
+				glyphs += play_bank(stage, true)
+		for form in Game.Campaign.forms(stage).size():
+			articles += play_boss(stage, form)
+	for word in REQUIRED:
+		check(covered.has(word), "Missing fixture in active banks: " + word)
+	print("Readings: ", words, " stage entries, ", glyphs, " horde entries, ", articles,
+		" boss articles, ", tested, " syllables typed; failures = ", failures)
+	quit(1 if failures else 0)

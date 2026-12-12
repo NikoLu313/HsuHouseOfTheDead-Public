@@ -133,7 +133,8 @@ const STAGES := [
 	{
 		"id": "platform", "entrance": "train", "name": "候車月臺", "code": "1-1", "world": 0, "stop": 1,
 		"landings": [0.13, 0.19, 0.26, 0.335, 0.40, 0.49, 0.555, 0.62, 0.705, 0.79, 0.86],
-		"approach_seconds": 25.0, "rear_distance": 16.5, "entry_width": 0.40,
+		# 車站三景依各自長椅、車門與售票窗校準後排身高，兩種玩法共用。
+		"approach_seconds": 25.0, "rear_distance": 16.5, "rear_scale": 1.50, "entry_width": 0.40,
 		"ground_edge": [0.48, 0.43, 0.42, 0.42, 0.4, 0.37, 0.38, 0.405, 0.43],
 		"group_size": 2, "group_interval": 5.0, "long_words": 1, "boss_seconds_per_key": 0.96,
 		"kinds": ["ticket_punch","guard","porter"], "boss_id": "ticket_maw",
@@ -143,7 +144,7 @@ const STAGES := [
 	{
 		"id": "last-train", "name": "末班列車", "code": "1-2", "world": 0, "stop": 2,
 		"landings": [0.14, 0.205, 0.25, 0.32, 0.37, 0.465, 0.52, 0.61, 0.68, 0.75, 0.86],
-		"approach_seconds": 22.5, "rear_distance": 16.7, "entry_width": 0.37,
+		"approach_seconds": 22.5, "rear_distance": 16.7, "rear_scale": 1.40, "entry_width": 0.37,
 		"ground_edge": [0.43, 0.4, 0.37, 0.35, 0.32, 0.31, 0.3, 0.32, 0.34],
 		"group_size": 2, "group_interval": 4.2, "long_words": 2, "boss_seconds_per_key": 0.88,
 		"kinds": ["signal","door_puppet","stoker"], "boss_id": "signal_chief",
@@ -153,7 +154,7 @@ const STAGES := [
 	{
 		"id": "ticket-hall", "name": "售票大廳", "code": "1-3", "world": 0, "stop": 0,
 		"landings": [0.13, 0.20, 0.27, 0.325, 0.39, 0.48, 0.55, 0.63, 0.705, 0.78, 0.85],
-		"approach_seconds": 21.0, "rear_distance": 16.5, "entry_width": 0.37,
+		"approach_seconds": 21.0, "rear_distance": 16.5, "rear_scale": 1.46, "entry_width": 0.37,
 		"ground_edge": [0.4, 0.38, 0.37, 0.36, 0.34, 0.32, 0.32, 0.36, 0.39],
 		"group_size": 2, "group_interval": 3.2, "long_words": 3, "boss_seconds_per_key": 0.5,
 		"kinds": ["abacus","flip_board","lost_property"], "boss_id": "midnight_master",
@@ -191,14 +192,18 @@ const STAGES := [
 		"description": "銅鐘懸在露臺上，翼尖正好遮住血色月輪。"
 	},
 	{
-		"id": "wharf", "entrance": "submarine", "name": "霧港碼頭", "code": "3-1", "world": 2, "stop": 6,
-		"landings": [0.14, 0.20, 0.27, 0.315, 0.375, 0.495, 0.56, 0.62, 0.70, 0.78, 0.85],
-		"approach_seconds": 19.7, "rear_distance": 9.35, "entry_width": 0.16,
-		"ground_edge": [0.86, 0.81, 0.75, 0.655, 0.615, 0.65, 0.72, 0.815, 0.88],
+		"id": "wharf", "entrance": "submarine", "name": "沉沒港灣", "code": "3-1", "world": 2, "stop": 6,
+		"landings": [0.14, 0.215, 0.312, 0.4, 0.48, 0.54, 0.6, 0.688, 0.785, 0.86],
+		"approach_seconds": 19.7,
+		# 海底船塢的石板從港燈、貨箱和沉船下緣開始，兩翼也保留完整地面。
+		"ground_edge": [0.574, 0.568, 0.566, 0.564, 0.555, 0.562, 0.566, 0.57, 0.572],
+		# x 從各自側邊算起，y 是相對地面邊界的距離。前五對也供一般模式使用。
+		"plaza_marks": [Vector2(0.14, 0.068), Vector2(0.34, 0.052), Vector2(0.226, 0.024),
+			Vector2(0.428, 0.032), Vector2(0.094, 0.01), Vector2(0.287, 0.016)],
 		"group_size": 4, "group_interval": 3.7, "long_words": 5, "boss_seconds_per_key": 0.7,
 		"kinds": ["crab_sailor","buoy_watch","net_vendor"], "boss_id": "anchor_captain",
-		"boss": "沉錨船長", "picture": preload("res://assets/worlds/wharf.jpg"),
-		"description": "霧吞掉了遠洋輪船，棧道只剩一串鏽橙色港燈。"
+		"boss": "沉錨船長", "picture": preload("res://assets/worlds/wharf_plaza.png"),
+		"description": "潛艇靠上海底船塢。青綠港燈次第亮起，沉船的錨鏈在石板上拖出一道白痕。"
 	},
 	{
 		"id": "theater", "name": "沉船劇院", "code": "3-2", "world": 2, "stop": 7,

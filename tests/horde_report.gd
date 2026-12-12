@@ -1,0 +1,135 @@
+extends SceneTree
+
+const Main := preload("res://scenes/main.tscn")
+var path := "user://report-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+var failures := 0
+
+
+func _initialize() -> void:
+	call_deferred("run")
+
+
+func check(ok: bool, message: String) -> void:
+	if not ok:
+		failures += 1
+		push_error(message)
+
+
+func open_game():
+	var main = Main.instantiate()
+	main.history_path = path + ".json"
+	main.horde_speed_path = path + "-speed.json"
+	main.save_path = path + "-campaign.json"
+	root.add_child(main)
+	main.set_process(false)
+	return main
+
+
+func key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.pressed = down
+		e.keycode = code
+		root.push_input(e, true)
+
+
+func play(main) -> void:
+	main._process(1.7)
+	for k in main.game.keys():
+		main._process(0.25)
+		main.game.press(k)
+
+
+func check_interval_details(report) -> void:
+	# Exercise a busy interval and a pre-diagnostics report without touching the saved history.
+	var row: Dictionary = report._entries[0].duplicate(true)
+	report._entries[0] = row
+	row.timeline_start = 3600
+	row.seconds = 3610.0
+	var bucket: Dictionary = row.timeline[0]
+	bucket.merge({"kills": 12, "wrong": 11, "rate_min": 0.75, "rate_max": 1.85, "added_seconds": 123.4, "fast_drops": 1,
+		"blocked_window": 2, "blocked_accuracy": 3, "blocked_slack": 4, "blocked_hit": 5}, true)
+	report._set_interval(0)
+	var label: Label = report._details
+	check("範圍 0.75–1.85" in label.text and "各牌補秒 123.4 秒" in label.text and "連慢急降 1 次" in label.text, "Interval pressure")
+	check("樣本不足 2  準確率 3  餘裕 4  受傷 5" in label.text, "Overlapping gates")
+	var font := label.get_theme_font("font")
+	var size := label.get_theme_font_size("font_size")
+	for line in label.text.split("\n"):
+		var width := font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+		check(width <= label.size.x, "Clipped interval details (%.1f > %.1f)" % [width, label.size.x])
+	check(label.get_global_rect().end.y <= root.get_visible_rect().end.y, "Report extends past viewport")
+	row.timeline[0] = {"kills": 1, "wrong": 0, "hits": 0, "bursts": 0, "arrivals": 0, "rate": 1.25, "measured_rate": 1.5}
+	report._set_interval(0)
+	check("段末難度 1.25" in label.text and "範圍" not in label.text and "升速受阻" not in label.text, "Legacy interval invented data")
+
+
+func run() -> void:
+	var m = open_game()
+	var report = m.get_node("%HordeReport")
+	var g = m.game
+	m.title_menu.open_horde_picker()
+	m.title_menu.get_node("%HordeHistory").pressed.emit()
+	check(report.visible and report._empty.visible, "First-use report")
+	key(KEY_7)
+	check(g.state == "ready", "Modal leaked stage selection")
+	key(KEY_ESCAPE)
+	check(not report.visible and m.title_menu.get_node("%HordePicker").is_visible_in_tree(), "Return to picker")
+	key(KEY_7)
+	check(g.stage_index == 6 and g.recorder != null, "Debug stage 3-1")
+	play(m)
+	key(KEY_ESCAPE)
+	check(m.get_node("%Review").is_visible_in_tree(), "Pause report button")
+	key(KEY_F2)
+	var elapsed: float = g.combat_time
+	m._process(20.0)
+	check(report.visible and report._entries.size() == 1 and report._entries[0].kills == 1, "Live preview")
+	check("範圍" in report._details.text and "升速受阻" in report._details.text, "Live rate details")
+	check(g.combat_time == elapsed and not FileAccess.file_exists(m.history_path), "Preview saved or advanced")
+	key(KEY_ESCAPE)
+	check(g.state == "paused", "Escape resumed the fight")
+	m._retry_checkpoint()
+	check(m.history.entries.size() == 1 and m.history.entries[0].reason == "retry", "Retry log")
+	play(m)
+	m._process(600)
+	check(g.state == "defeat" and m.history.entries.size() == 2, "Defeat log")
+	m.get_node("%Review").pressed.emit()
+	await process_frame
+	check(report.visible and "與同關上次相比" in report._comparison.text, "Compare same stage")
+	var last: int = report._interval
+	key(KEY_LEFT)
+	check(last > 0 and report._interval == last - 1, "Browse timeline")
+	key(KEY_DOWN)
+	check(report._index == 1 and report._entries[1].reason == "retry", "Browse history")
+	key(KEY_F2)
+	m._act()
+	m._return_to_title()
+	check(m.history.entries.size() == 2, "Duplicate defeat or empty attempt")
+	m._start_horde(0)
+	play(m)
+	m._return_to_title()
+	m._start_level(6, true)
+	key(KEY_F2)
+	check(g.recorder == null and not report.visible, "Recording leaked into story")
+	m._return_to_title()
+	m._start_horde(6)
+	play(m)
+	m.free()
+	m = open_game()
+	var reasons := []
+	for entry in m.history.entries:
+		reasons.append(entry.reason)
+	check(reasons == ["exit", "title", "defeat", "retry"], "Missing or duplicate records on disk")
+	check(not FileAccess.file_exists(m.save_path), "History changed campaign save")
+	m.title_menu.open_horde_picker()
+	key(KEY_F2)
+	report = m.get_node("%HordeReport")
+	check("沉沒港灣" in report._heading.text and "與同關上次相比" in report._comparison.text, "Reload history")
+	check(report._entries[0].get("decisions", []).size() == 1 and "升速受阻" in report._details.text, "Lost diagnostics on exit")
+	await create_timer(0.5).timeout
+	check_interval_details(report)
+	m.free()
+	for suffix in [".json", "-speed.json"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))
+	print("Horde report: preview, keyboard, comparison, round boundaries and relaunch; failures = ", failures)
+	quit(1 if failures else 0)

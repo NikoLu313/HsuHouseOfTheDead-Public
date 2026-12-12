@@ -3,6 +3,8 @@ extends Node
 const LevelGame := preload("res://scripts/level_game.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const Save := preload("res://scripts/campaign_save.gd")
+const HordeHistory := preload("res://scripts/horde_history.gd")
+const HISTORY_PATH := "user://horde-history-v1.json"
 const WordPlate := preload("res://scenes/word_plate.tscn")
 const ENTRANCE_ART := {
 	"train": preload("res://assets/entrances/train.png"),
@@ -13,6 +15,12 @@ const ENTRANCE_ART := {
 var game := LevelGame.new()
 var save_path := Save.PATH
 var horde_speed_path := "user://horde-speed-v1.json"
+var history_path := HISTORY_PATH
+var history := HordeHistory.new()
+var _round_stamp := ""
+var _round_saved := false
+var _burst_demo := false
+var _preview_pending := false
 var saved_point := {}
 var run_point := {}
 var practice := false
@@ -39,6 +47,13 @@ func _ready() -> void:
 		ProjectSettings.get_setting("application/config/version")
 	]
 	var args := OS.get_cmdline_user_args()
+	_burst_demo = OS.is_debug_build() and "--horde-burst" in args
+	if _burst_demo:
+		history_path = "user://practice-burst-history-v1.json"
+		horde_speed_path = "user://practice-burst-speed-v1.json"
+	elif "--wave-reading" in args:
+		history_path = "user://practice-wave-history-v1.json"
+		horde_speed_path = "user://practice-wave-speed-v1.json"
 	if "--test-continue" in args:
 		save_path = "user://practice-continue-v1.json"
 	saved_point = Save.read(save_path)
@@ -57,10 +72,20 @@ func _ready() -> void:
 	game.struck.connect(_on_strike)
 	game.hurt.connect(_on_hurt)
 	game.wrong.connect(_on_wrong_key)
+	game.reinforcement_arrived.connect(_on_reinforcement)
 	title_menu.start_requested.connect(_start_level)
 	title_menu.continue_requested.connect(_continue_from_title)
 	title_menu.boss_requested.connect(_start_boss_challenge.bind(true))
 	title_menu.horde_requested.connect(_start_horde)
+	# 測試腳本須指定獨立的檔案，避免將模擬場次寫進玩家的戰報。
+	game.record_horde = OS.is_debug_build() and (history_path != HISTORY_PATH or (
+		DisplayServer.get_name() != "headless" and not OS.get_cmdline_args().has("--script")))
+	if game.record_horde:
+		history.load_history(history_path)
+		var records: Button = title_menu.get_node("%HordeHistory")
+		records.show()
+		records.pressed.connect(_open_report)
+		%Review.pressed.connect(_open_report)
 	title_menu.exit_requested.connect(get_tree().quit)
 	%Action.pressed.connect(_act)
 	%ToTitle.pressed.connect(_return_to_title)
@@ -73,12 +98,21 @@ func _ready() -> void:
 		match arg:
 			"--platform": _start_level(LevelGame.PLATFORM_STAGE, true)
 			"--claw-reading": _start_level(Campaign.stage_for_id("gate"), true, "爪痕")
+			"--horde-burst":
+				if _burst_demo:
+					_start_horde(Campaign.stage_for_id("wharf"))
+			"--wave-reading": _start_horde(Campaign.stage_for_id("wharf"))
 			"--last-train": _start_level(LevelGame.SIGNAL_STAGE, true)
 			"--ticket-hall": _start_level(LevelGame.MIDNIGHT_STAGE, true)
 			"--ticket-maw": _start_boss_challenge()
 			"--signal-chief": _start_boss_challenge(LevelGame.SIGNAL_STAGE)
 			"--midnight-master": _start_boss_challenge(LevelGame.MIDNIGHT_STAGE)
-			"--horde": _start_horde()
+			"--horde": title_menu.open_horde_picker()
+			"--horde-report":
+				title_menu.open_horde_picker()
+				if game.record_horde:
+					_open_report()
+			"--horde-wharf": _start_horde(Campaign.stage_for_id("wharf"))
 			"--horde-gate": _start_horde(Campaign.stage_for_id("gate"))
 			"--horde-gate-fixed":
 				seed(317)
@@ -163,16 +197,51 @@ func _start_boss_challenge(stage: int = LevelGame.PLATFORM_STAGE, form: int = 0,
 	game.start_boss_challenge(stage, form, repeat)
 
 
-func _start_horde(stage: int = -1) -> void:
+func _start_horde(stage: int) -> void:
+	_finish_horde("retry")
+	_round_stamp = Time.get_datetime_string_from_system(false, true)
+	_round_saved = false
 	practice = true
+	title_menu.last_horde_stage = stage
 	run_point = {}
 	_reset_effects()
-	game.start_horde(stage)
+	var wave_test := "--wave-reading" in OS.get_cmdline_user_args() and stage == Campaign.stage_for_id("wharf")
+	_preview_pending = _burst_demo
+	game.start_horde(stage, "波" if wave_test else "")
+
+
+func _horde_record(reason: String) -> Dictionary:
+	var row: Dictionary = game.recorder.snapshot()
+	row.stage = game.stage_index
+	row.version = ProjectSettings.get_setting("application/config/version")
+	row.reason = reason
+	row.time = _round_stamp
+	return row
+
+
+func _finish_horde(reason: String) -> void:
+	if not game.recorder or _round_saved:
+		return
+	_round_saved = true
+	var row := _horde_record(reason)
+	if row.correct + row.wrong + row.hits == 0:
+		return
+	if not history.append(row):
+		push_warning(history.error_message)
+
+
+func _exit_tree() -> void:
+	_finish_horde("exit")
+
+
+func _open_report() -> void:
+	var live := _horde_record("live") if game.state == "paused" and game.recorder else {}
+	%HordeReport.present(history, live)
 
 
 func _replay() -> void:
 	if game.horde:
-		_start_horde()
+		_start_horde(game.stage_index)
 	elif game.boss_challenge_only:
 		_start_boss_challenge(game.stage_index, challenge_start_form, game.loop_boss)
 	else:
@@ -180,11 +249,13 @@ func _replay() -> void:
 
 
 func _return_to_title() -> void:
+	_finish_horde("title")
 	_reset_effects()
 	game.return_to_title()
 
 
 func _reset_effects() -> void:
+	%HordeAlert.clear()
 	world.reset()
 	last_boss_phase = ""
 	feedback_seconds = 0.0
@@ -195,6 +266,11 @@ func _reset_effects() -> void:
 func _process(delta: float) -> void:
 	if game.state == "ready":
 		return
+	if game.horde and game.state == "combat":
+		%HordeAlert.advance(delta)
+		if _preview_pending and game.combat_time >= 4.0:
+			_preview_pending = false
+			game.horde.begin_burst(game.combat_time)
 	game.advance(delta)
 	_update_entrance()
 	if game.state == "boss":
@@ -219,8 +295,11 @@ func _update_horde_stats() -> void:
 	var speed := "量測中" if game.horde.completed_words == 0 else "%.1f 鍵/秒" % game.horde.measured_rate
 	%Speed.text = "手速 %s　｜　難度 %.1f 鍵/秒　｜　在場 %d　｜　近 10 秒進場 %d" % [
 		speed, game.horde.rate, game.enemies.size(), game.horde.recent_arrivals(game.combat_time)]
-	if game.combat_time < game.horde.burst_notice_until:
-		%Speed.text += "　增援來襲"
+
+
+func _on_reinforcement(side: int) -> void:
+	%HordeAlert.show_wave(side)
+	audio.cue("reinforcement")
 
 
 func _update_entrance() -> void:
@@ -235,6 +314,10 @@ func _update_entrance() -> void:
 
 
 func _refresh() -> void:
+	if game.state == "paused":
+		%HordeAlert.hide()
+	elif game.state != "combat" or not game.horde:
+		%HordeAlert.clear()
 	var at_title := game.state == "ready"
 	var active := game.state in ["travel", "combat", "boss"]
 	var boss_in_view := game.state == "boss" or (game.state == "paused" and game.paused_from == "boss")
@@ -262,7 +345,7 @@ func _refresh() -> void:
 	var place: Dictionary = Campaign.STAGES[game.stage_index]
 	%Stop.text = "%s　%s" % [place.code, place.name]
 	if game.horde:
-		%Stop.text = "屍潮　%s　擊退 %d" % [place.name, game.kills]
+		%Stop.text = "%s　%s　擊退 %d" % ["增援試玩" if _burst_demo else "屍潮", place.name, game.kills]
 	elif game.boss_challenge_only:
 		%Stop.text = "首領挑戰　第 %d 輪" % (game.kills + 1) if game.loop_boss else "首領挑戰"
 	elif not game.final_encounter:
@@ -276,6 +359,8 @@ func _refresh() -> void:
 	%Shield.text = "%s%s" % ["◆".repeat(game.hp), "◇".repeat(3 - game.hp)]
 	%Score.text = "得分　%d" % game.score
 	if state_changed:
+		if game.state == "defeat":
+			_finish_horde("defeat")
 		if last_state != "paused" and game.state in ["travel", "combat", "boss", "victory", "defeat"]:
 			if game.state == "victory" and game.final_encounter:
 				audio.cue("travel")
@@ -314,6 +399,7 @@ func _refresh() -> void:
 
 
 func _show_card() -> void:
+	%Review.visible = game.recorder != null and game.state in ["paused", "defeat"]
 	%Restart.visible = game.state == "paused"
 	%Controls.visible = game.state == "paused"
 	%Controls.text = "切至英文輸入　·　Space 一聲　·　Backspace 退一鍵"
@@ -338,14 +424,20 @@ func _show_card() -> void:
 			%Action.text = "從紀錄點接關　Enter"
 			%Intro.text += "\n接關　" + _point_name(run_point) + "　／　體力全滿"
 	if game.horde:
-		%Restart.text = "再開一場屍潮"
+		%Restart.text = "重玩本關屍潮"
 		if game.state == "defeat":
 			var seconds := int(game.combat_time)
 			%Kicker.text = "屍潮　／　" + game.encounter_name()
 			%Intro.text = "撐過 %d 分 %02d 秒　·　擊退 %d 隻　·　得分 %d" % [floori(seconds / 60.0), seconds % 60, game.kills, game.score]
-			%Action.text = "再開一場屍潮　Enter"
+			%Action.text = "重玩本關屍潮　Enter"
 		_update_horde_stats()
 		%Intro.text += "\n" + %Speed.text.replace("　｜　在場", "\n在場")
+		if %Review.visible:
+			var row: Dictionary = game.recorder.snapshot()
+			%Intro.text = %Intro.text.replace("手速 ", "近期手速 ")
+			%Intro.text += "\n準確率 %s　增援 %d 波／到場 %d 隻" % [%HordeReport.accuracy_text(row), row.bursts, row.arrivals]
+			if history.error_message:
+				%Intro.text += "\n" + history.error_message
 	elif game.boss_challenge_only:
 		%Restart.text = "重新挑戰"
 		if game.state != "paused":
@@ -386,6 +478,8 @@ func _refresh_target() -> void:
 			continue
 		var label: Label = cap.get_child(0)
 		var key := _key_name(sequence[i])
+		if i == 0 and game.typed.is_empty():
+			key = game.initial_hint(enemy)
 		cap.custom_minimum_size = Vector2(73 if key == "Space" else 47, 33)
 		cap.size_flags_stretch_ratio = 1.4 if key == "Space" else 1.0
 		label.text = key
@@ -459,7 +553,7 @@ func _update_plates() -> void:
 		var plate: PanelContainer = plates[enemy.id]
 		var locked: bool = game.target_id == enemy.id
 		plate.get_node("%Word").text = enemy.word.substr(enemy.char_index)
-		var key_label := "鎖定" if locked else _key_name(game.keys_for_enemy(enemy)[0])
+		var key_label := "鎖定" if locked else game.initial_hint(enemy)
 		plate.get_node("%Key").text = "快攻 " + key_label if Campaign.WALKING_BOSSES.has(enemy.kind) else key_label
 		plate.theme_type_variation = &"LockedPlate" if locked else &"WordPlate"
 		plate.get_node("Pointer").color = Color("ffb34a") if locked else Color("87b0a6")
@@ -541,6 +635,15 @@ func _input(event: InputEvent) -> void:
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
 		return
 	var key: int = event.physical_keycode if event.physical_keycode else event.keycode
+	if %HordeReport.visible:
+		%HordeReport.handle_key(key)
+		get_viewport().set_input_as_handled()
+		return
+	if key == KEY_F2 and game.record_horde and (
+			title_menu.get_node("%HordePicker").is_visible_in_tree() or %Review.is_visible_in_tree()):
+		_open_report()
+		get_viewport().set_input_as_handled()
+		return
 	if game.state == "ready":
 		if title_menu.handle_key(key):
 			get_viewport().set_input_as_handled()
@@ -551,6 +654,8 @@ func _input(event: InputEvent) -> void:
 			_return_to_title()
 		elif focused == %Restart:
 			_retry_checkpoint()
+		elif focused == %Review:
+			_open_report()
 		else:
 			_act()
 	elif key == KEY_ESCAPE and game.state in ["travel", "combat", "boss", "paused"]:

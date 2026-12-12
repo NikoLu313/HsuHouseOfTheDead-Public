@@ -97,6 +97,60 @@ func play(stage: int, speed: float, slowdown: bool, remembered: float = 0.0) -> 
 	return g.horde.rate
 
 
+func check_picker(main) -> void:
+	var menu: Control = main.title_menu
+	var start: Button = menu.get_node("%HordeMode")
+	var panel: Control = menu.get_node("%HordePicker")
+	var grid: GridContainer = menu.get_node("%HordeChoices")
+	var g: Game = main.game
+	if "--horde" in OS.get_cmdline_user_args():
+		check(panel.is_visible_in_tree() and g.state == "ready" and g.horde == null, "CLI skipped horde picker")
+		menu.handle_key(KEY_ESCAPE)
+	start.grab_focus()
+	menu.handle_key(KEY_ENTER)
+	check(panel.is_visible_in_tree() and grid.columns == 3 and grid.get_child_count() == 9, "Expected nine horde maps")
+	if grid.get_child_count() != Game.Campaign.FINAL_STAGE:
+		return
+	menu.handle_key(KEY_ESCAPE)
+	check(not panel.visible and root.gui_get_focus_owner() == start and g.state == "ready", "Horde picker cancel")
+	start.pressed.emit()
+	menu.get_node("%HordeBack").pressed.emit()
+	check(not panel.visible and root.gui_get_focus_owner() == start, "Horde picker back button")
+	for stage in Game.Campaign.FINAL_STAGE:
+		start.pressed.emit()
+		var option: Button = grid.get_child(stage)
+		var place: Dictionary = Game.STAGES[stage]
+		check(panel.is_visible_in_tree() and g.horde == null and g.state == "ready", "Horde started before selection")
+		var caption: String = option.get_node("Caption").text
+		check(place.code in caption and place.name in caption, "Wrong horde option " + place.id)
+		check(option.get_node("Preview").texture == place.picture, "Wrong horde thumbnail " + place.id)
+		menu.handle_key(KEY_1 + stage)
+		check(g.horde != null and g.state == "combat" and g.stage_index == stage, "Horde shortcut " + place.id)
+		main._process(1.0 / 60.0)
+		check(main.world._station == stage and place.name in main.get_node("%Stop").text, "Horde backdrop or HUD " + place.id)
+		main._retry_checkpoint()
+		check(g.horde != null and g.stage_index == stage, "Horde retry changed map " + place.id)
+		main._return_to_title()
+	start.pressed.emit()
+	check(root.gui_get_focus_owner() == grid.get_child(8), "Forgot last horde stage")
+	menu.handle_key(KEY_UP)
+	menu.handle_key(KEY_LEFT)
+	menu.handle_key(KEY_ENTER)
+	check(g.horde != null and g.stage_index == 4, "Horde arrow navigation")
+	main._return_to_title()
+	start.pressed.emit()
+	await process_frame
+	await process_frame
+	var wharf: Button = grid.get_child(Game.Campaign.stage_for_id("wharf"))
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = wharf.get_global_rect().get_center()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		root.push_input(event, true)
+	check(g.horde != null and g.stage_index == Game.Campaign.stage_for_id("wharf"), "Mouse did not start wharf")
+
+
 func ui() -> void:
 	var main = Main.instantiate()
 	main.save_path = "user://horde-verification-%d.json" % OS.get_process_id()
@@ -105,14 +159,14 @@ func ui() -> void:
 	root.add_child(main)
 	main.set_process(false)
 	check_motion(main.world)
-	if "--horde" in OS.get_cmdline_user_args():
-		check(main.game.horde != null, "CLI did not enter horde")
-	main._return_to_title()
 	var saved := {"stage": "gate", "encounter": "travel", "form": 0, "kills": 33, "score": 400}
 	main.saved_point = saved.duplicate()
-	main.title_menu.get_node("%HordeMode").pressed.emit()
+	await check_picker(main)
 	var g: Game = main.game
-	check(g.horde != null and g.stage_index < Game.Campaign.FINAL_STAGE, "Title button or random stage failed")
+	if g.horde == null:
+		main.queue_free()
+		return
+	var selected := g.stage_index
 	main._process(1.6)
 	check(main.plates.size() >= 3 and main.plates.size() <= 4 and main.get_node("%HordeStats").visible and "量測中" in main.get_node("%Speed").text, "Missing opening horde plates or HUD")
 	main._process(2.6)
@@ -133,12 +187,12 @@ func ui() -> void:
 	g.pause()
 	check("屍潮" in main.get_node("%Restart").text and "鍵/秒" in main.get_node("%Intro").text, "Missing horde pause feedback")
 	main._retry_checkpoint()
-	check(g.horde != null and g.kills == 0, "Retry did not start a new horde")
+	check(g.horde != null and g.kills == 0 and g.stage_index == selected, "Retry did not restart the selected horde")
 	check(is_equal_approx(g.horde.rate, remembered * 0.8), "Retry missed the 80% opening speed")
 	main._process(600)
 	check(g.state == "defeat" and "屍潮" in main.get_node("%Action").text, "Missing horde result")
 	main._act()
-	check(g.horde != null and g.hp == 3, "Defeat replay failed")
+	check(g.horde != null and g.hp == 3 and g.stage_index == selected, "Defeat replay failed")
 	main._return_to_title()
 	check(g.horde == null and main.saved_point == saved and not FileAccess.file_exists(main.save_path), "Campaign checkpoint changed")
 	var reopened = Main.instantiate()
@@ -146,9 +200,9 @@ func ui() -> void:
 	reopened.save_path = main.save_path
 	root.add_child(reopened)
 	reopened.set_process(false)
-	reopened._start_horde()
+	reopened._start_horde(selected)
 	check(is_equal_approx(reopened.game.horde.rate, remembered * 0.8), "Relaunch lost the measured rate")
-	reopened._start_horde()
+	reopened._start_horde(selected)
 	check(is_equal_approx(reopened.game.horde.rate, remembered * 0.8), "Unplayed retry compounded the discount")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(profile))
 	# 讓最後的合成音效在場景釋放前播完。
@@ -172,8 +226,8 @@ func check_burst() -> void:
 	for i in 6:
 		director.active_seconds = 1.0
 		director.finished(3, 18.0 + i)
-	check(director.burst_left == 3, "Clean streak did not trigger modest burst")
-	for i in 3:
+	check(director.burst_left == 6, "Clean streak did not trigger modest burst")
+	for i in director.BURST_SIZE:
 		director.spawned(30 + i, 24.0 + i * 0.32, 25 + i)
 	check(director.burst_left == 0, "Burst did not terminate")
 	for i in 6:

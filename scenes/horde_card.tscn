@@ -1,0 +1,75 @@
+[gd_scene format=3]
+
+[sub_resource type="StyleBoxFlat" id="Idle"]
+bg_color = Color(0.17, 0.125, 0.135, 1)
+
+[sub_resource type="StyleBoxFlat" id="Hover"]
+bg_color = Color(0.41, 0.15, 0.14, 1)
+
+[sub_resource type="StyleBoxFlat" id="Active"]
+bg_color = Color(0.60, 0.12, 0.115, 1)
+border_width_left = 3
+border_width_top = 3
+border_width_right = 3
+border_width_bottom = 3
+border_color = Color(1, 0.77, 0.50, 1)
+
+[sub_resource type="StyleBoxFlat" id="KeyCap"]
+bg_color = Color(0.055, 0.034, 0.044, 0.9)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.94, 0.76, 0.56, 0.83)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[node name="HordeCard" type="Button"]
+custom_minimum_size = Vector2(190, 98)
+size_flags_horizontal = 3
+size_flags_vertical = 3
+mouse_default_cursor_shape = 2
+theme_override_styles/normal = SubResource("Idle")
+theme_override_styles/hover = SubResource("Hover")
+theme_override_styles/focus = SubResource("Active")
+theme_override_styles/pressed = SubResource("Active")
+theme_override_styles/hover_pressed = SubResource("Active")
+
+[node name="Preview" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 3.0
+offset_top = 3.0
+offset_right = -3.0
+offset_bottom = -36.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Caption" type="Label" parent="."]
+layout_mode = 1
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_top = -36.0
+offset_bottom = -3.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 18
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="Key" type="Label" parent="."]
+layout_mode = 0
+offset_left = 11.0
+offset_top = 10.0
+offset_right = 39.0
+offset_bottom = 38.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("KeyCap")
+theme_override_colors/font_color = Color(1, 0.84, 0.61, 1)
+horizontal_alignment = 1
+vertical_alignment = 1

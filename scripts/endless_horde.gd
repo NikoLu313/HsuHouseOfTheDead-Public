@@ -1,6 +1,8 @@
 extends RefCounted
 
 const Campaign := preload("res://scripts/campaign.gd")
+const HordeRecorder := preload("res://scripts/horde_recorder.gd")
+const ReadingRules := preload("res://scripts/reading_rules.gd")
 # 單獨出牌也能確定讀音。牌面的首鍵和手上的輸入都由 LevelGame 的許氏表產生。
 const CHARACTERS := [
 	{"車":"ㄔㄜ", "票":"ㄆㄧㄠˋ", "道":"ㄉㄠˋ", "燈":"ㄉㄥ", "門":"ㄇㄣˊ", "站":"ㄓㄢˋ", "剪":"ㄐㄧㄢˇ",
@@ -19,7 +21,10 @@ const CHARACTERS := [
 const OPENING_CROWD := 16
 const WorldLexicon := preload("res://scripts/world_lexicon.gd")
 const NORMAL_LIMIT := 24
-const BURST_SIZE := 3
+const BURST_SIZE := 6
+const BURST_INTERVAL := 0.32
+const BURST_SECONDS := 6.0
+const SAMPLE_WINDOW := 10
 const QUEUE_LIMIT := NORMAL_LIMIT + BURST_SIZE
 const FRONT_SLOTS := 4
 const ELITE_SPEED := 1.18
@@ -29,6 +34,7 @@ const REAR_X := [0.080, 0.344, 0.205, 0.468, 0.147, 0.290]
 const PASSING_GAP := 0.10
 const LANDING_GAP := 0.175
 
+var recorder: HordeRecorder
 var bank: Dictionary
 var deck: Array
 var mob_pool: Array = []
@@ -39,7 +45,15 @@ var arrivals: Array[float] = []
 var clean_words := 0
 var clean_input := true
 var burst_left := 0
-var burst_notice_until := -1.0
+var burst_until := -1.0
+var _recovery_until := -1.0
+var _last_hit := -100.0
+var _window: Array[Dictionary] = []
+var _correct := 0
+var _wrong := 0
+var _slow_words := 0
+var _word_rate := 0.0
+var clock := 0.0
 var next_burst_after := 12.0
 var completed_words := 0
 var rate := 0.85 # 有牌可打時，每秒完成的實體鍵數，含讀牌與修正的時間。
@@ -61,6 +75,8 @@ func _init(world: int, remembered_rate: float = 0.0) -> void:
 			var glyph := word[index]
 			if not bank.has(glyph) and not WorldLexicon.CONTEXT_ONLY.contains(glyph):
 				bank[glyph] = readings[index]
+	for glyph: String in bank:
+		bank[glyph] = ReadingRules.resolve(glyph, bank[glyph], true)
 	deck = bank.keys()
 	deck.shuffle()
 	for place in Campaign.STAGES:
@@ -82,16 +98,24 @@ func kind(id: int) -> String:
 
 func rear_berth(enemies: Array, side: int, id: int) -> int:
 	var occupied := {}
+	var columns := {}
 	for enemy in enemies:
 		if enemy.slot < 0 and enemy.side == side:
 			occupied[enemy.berth] = true
+			columns[int(enemy.berth) % REAR_X.size()] = true
 	var berth := floori((id - 1) / 2.0) % (REAR_X.size() * 2)
+	# 先補同側後排缺的橫向位置，避免後援全擠在前排身後，空位長時間沒路可走。
+	if columns.size() < REAR_X.size():
+		while columns.has(berth % REAR_X.size()):
+			berth = (berth + 1) % (REAR_X.size() * 2)
 	while occupied.has(berth):
 		berth = (berth + 1) % QUEUE_LIMIT
 	return berth
 
 
 static func waiting_x(enemy: Dictionary, now: float) -> float:
+	if enemy.has("plaza_mark"):
+		return enemy.plaza_mark.x
 	var age := now - float(enemy.entry_time)
 	var berth := int(enemy.berth)
 	var wing := float(REAR_X[berth % REAR_X.size()]) + 0.024 * (floori(berth / float(REAR_X.size())) % 2)
@@ -173,60 +197,187 @@ static func room_for_front(candidates: Array, front: Array, end: float) -> bool:
 
 
 func spawned(id: int, now: float, live_count: int) -> void:
+	clock = now
 	arrivals.append(now)
 	recent_arrivals(now)
 	if burst_left > 0:
+		if burst_left == BURST_SIZE:
+			burst_until = now + BURST_SECONDS
 		burst_left -= 1
+		if recorder:
+			recorder.arrival(burst_left)
 		if burst_left > 0:
-			next_spawn = now + 0.32
+			next_spawn = now + BURST_INTERVAL
 			return
 	var target := OPENING_CROWD + mini(6, floori(rate * minf(now / 30.0, 1.0)))
 	if live_count < target:
 		next_spawn = now + clampf(0.24 / rate, 0.10, 0.24)
 		return
-	# 有紀錄時 rate 已打過八折，開局不再乘一次負載係數。
-	var load_fraction := lerpf(1.0 if has_history else 0.60, 0.84, clampf(now / 180.0, 0, 1))
-	var pair_time := 2.0 * mean_keys / (rate * load_fraction)
+	# rate 已經包含適應期，避免遊戲拖長後再把補怪頻率降到八四折。
+	var pair_time := 2.0 * mean_keys / rate
 	next_spawn = now + (0.62 if id % 2 == 1 else maxf(0.75, pair_time - 0.62))
 
 
+func note_key(accepted: bool) -> void:
+	if accepted:
+		_correct += 1
+	else:
+		_wrong += 1
+
+
 func slowed_during_word(entered: int) -> bool:
-	if active_seconds < 1.0:
+	# 讀牌快慢不改全場手速。明顯慢下來只為這個字留時間，完成就清除。
+	if active_seconds < 1.0 or entered <= 0:
 		return false
 	var observed := maxf(0.18, entered / active_seconds)
-	if observed >= rate * 0.70:
+	if observed >= rate * 0.52 or (_word_rate > 0 and observed >= _word_rate):
 		return false
-	rate = observed
+	if recorder and _word_rate == 0:
+		recorder.slowdown(rate, measured_rate)
+	_word_rate = observed
 	return true
 
 
-func finished(keys: int, now: float) -> void:
+func load_factor(now: float) -> float:
+	if now < _recovery_until:
+		return 0.8
+	if now < burst_until:
+		return 1.05
+	if now < 20:
+		return 0.80
+	if now < 60:
+		return lerpf(0.85, 0.90, (now - 20.0) / 40.0)
+	return lerpf(0.90, 1.0, clampf((now - 60.0) / 120.0, 0.0, 1.0))
+
+
+func _adjust_rate(keys: int, now: float, slack: float, sample: float, decision: Dictionary) -> void:
+	_window.append({"seconds": active_seconds, "keys": keys, "correct": maxi(_correct, keys),
+		"wrong": _wrong, "slack": slack})
+	if _window.size() > SAMPLE_WINDOW:
+		_window.pop_front()
+	var good := 0
+	var wrong := 0
+	var valid := 0
+	var duration := 0.0
+	var ample := 0
+	for word in _window:
+		good += int(word.correct)
+		wrong += int(word.wrong)
+		valid += int(word.keys)
+		duration += float(word.seconds)
+		if word.slack >= 2.0:
+			ample += 1
+	var accuracy := float(good) / (good + wrong)
+	# 用整個視窗的總鍵數 / 總有牌時間，避免短字和瞬間快打扭曲基準。
+	var pace := clampf(valid / duration, 0.18, 6.5)
+	var factor := load_factor(now)
+	var desired := pace * factor
+	var window_size := _window.size()
+	var action := "hold"
+	_slow_words = _slow_words + 1 if sample < rate * 0.75 else 0
+	if not has_history and completed_words == 1:
+		# 首次開局不沿用預設值壓迫慢速玩家。只在完整打完一字後校準。
+		action = "calibrate"
+		rate = minf(rate, maxf(0.18, desired))
+	elif _slow_words >= 2:
+		# 已換成較慢的打法，避免前段快打樣本讓下一字立刻回升。
+		action = "slow_pair"
+		_window = _window.slice(-2)
+		rate = minf(rate, maxf(0.18, sample * 0.95))
+	elif desired > rate:
+		var warmup := not has_history and completed_words < SAMPLE_WINDOW
+		var full := window_size == SAMPLE_WINDOW
+		var accurate := accuracy >= 0.9
+		var spare := ample >= 6
+		var recovered := now - _last_hit >= 10.0
+		if full and accurate and spare and recovered:
+			action = "raise"
+			rate = minf(rate + 0.12, desired)
+		elif warmup and accurate and recovered:
+			action = "warmup"
+			rate = maxf(rate, minf(rate + 0.12, pace * 0.8))
+		elif recorder:
+			action = "blocked"
+			if not warmup and not full:
+				decision.blocked.append("window")
+			if not accurate:
+				decision.blocked.append("accuracy")
+			if not warmup and not spare:
+				decision.blocked.append("slack")
+			if not recovered:
+				decision.blocked.append("hit")
+	elif _window.size() >= 3 and desired < rate:
+		action = "ease"
+		rate = maxf(0.18, lerpf(rate, desired, 0.22))
+	if recorder:
+		decision.merge({"action": action, "window": window_size, "retained": _window.size(),
+			"correct_in_window": good, "wrong_in_window": wrong, "ample": ample,
+			"slow_words": _slow_words, "pace": pace, "factor": factor, "desired": desired,
+			"hit_cooldown": maxf(0.0, 10.0 - (now - _last_hit))})
+
+
+func take_hit(now: float) -> void:
+	if now - _last_hit < 20.0:
+		_recovery_until = now + 12.0
+		rate = maxf(0.18, rate * 0.80)
+	_last_hit = now
+	clock = now
+	burst_until = -1.0
+	if recorder:
+		recorder.record_rate(rate, measured_rate)
+
+
+func finished(keys: int, now: float, slack: float = 0.0) -> void:
+	clock = now
 	completed_words += 1
 	var sample := clampf(keys / maxf(active_seconds, 0.1), 0.18, 6.5)
-	if clean_input and active_seconds >= 0.10 and sample >= maxf(rate, measured_rate) * 0.88:
+	var threshold := maxf(rate, measured_rate) * 0.88
+	if clean_input and active_seconds >= 0.10 and sample >= threshold:
 		clean_words += 1
+		if recorder:
+			recorder.streak(clean_words)
 	else:
 		clean_words = 0
+	var decision: Dictionary
+	if recorder:
+		# 觸發後會重設連擊與冷卻。門檻也必須採用本字更新手速之前的值。
+		decision = {"seconds": now, "before": rate, "sample": sample, "blocked": [],
+			"burst_threshold": threshold, "streak": clean_words, "cooldown": maxf(0.0, next_burst_after - now)}
 	clean_input = true
 	if clean_words >= 6 and now >= next_burst_after:
-		clean_words = 0
-		burst_left = BURST_SIZE
-		next_spawn = minf(next_spawn, now + 0.24)
-		burst_notice_until = now + 2.0
-		next_burst_after = now + 24.0
+		begin_burst(now)
 	if active_seconds >= 0.10:
 		measured_rate = lerpf(measured_rate, sample, 0.18) if measured_rate > 0.0 else sample
-	var blend := 0.38 if sample < rate else 0.16
-	rate = minf(rate + 0.12, lerpf(rate, sample, blend))
+		_adjust_rate(keys, now, slack, sample, decision)
+	elif recorder:
+		decision.action = "skipped"
+	_correct = 0
+	_wrong = 0
+	_word_rate = 0.0
+	if recorder:
+		decision.after = rate
+		decision.measured_rate = measured_rate
+		recorder.completed(keys, active_seconds, slack, decision)
+		recorder.record_rate(rate, measured_rate)
 	mean_keys = lerpf(mean_keys, keys, 0.18)
 	active_seconds = 0.0
 
 
-func break_streak() -> void:
+func begin_burst(now: float) -> void:
+	clean_words = 0
+	burst_left = BURST_SIZE
+	if recorder:
+		recorder.burst(burst_left, now)
+	next_spawn = minf(next_spawn, now + 0.24)
+	next_burst_after = now + 24.0
+
+
+func break_streak(reason: String = "wrong") -> void:
 	clean_words = 0
 	clean_input = false
+	if recorder and burst_left > 0:
+		recorder.cancelled(burst_left, reason)
 	burst_left = 0
-	burst_notice_until = -1.0
 
 
 func recent_arrivals(now: float) -> int:
@@ -242,15 +393,17 @@ func travel_seconds(elite: bool) -> float:
 
 func arrival_budget(enemy: Dictionary, enemies: Array) -> float:
 	var elite := Campaign.WALKING_BOSSES.has(enemy.kind)
-	var seconds := travel_seconds(elite)
-	if not elite:
-		for other in enemies:
-			if other.slot >= 0 and other.id != enemy.id:
-				seconds = maxf(seconds, float(other.seconds_left) + 0.25)
-	return seconds
+	# 只看前排實際工作量。新怪不繼承最慢一隻曾獲得的額外倒數。
+	var workload := float(enemy.get("key_count", mean_keys))
+	for other in enemies:
+		if other.slot >= 0 and other.id != enemy.id:
+			workload += float(other.get("key_count", mean_keys))
+	var margin := 1.6 if clock < burst_until else 2.90
+	var seconds := margin + workload / rate
+	return maxf(travel_seconds(elite), seconds / ELITE_SPEED if elite else seconds)
 
 
-func reserve_time(enemies: Array, locked: int, entered: int) -> void:
+func reserve_time(enemies: Array, locked: int, entered: int, reason: String = "refill") -> void:
 	# 先留出打完鎖定字的時間，再依出手順序累加每張牌的讀牌、按鍵與收音。
 	# 僅在換牌、鎖定或受傷時執行。兩次事件間，敵人照常往前走。
 	var visible := enemies.filter(func(e: Dictionary) -> bool: return e.slot >= 0)
@@ -258,12 +411,14 @@ func reserve_time(enemies: Array, locked: int, entered: int) -> void:
 		if a.id == locked or b.id == locked:
 			return a.id == locked and b.id != locked
 		return a.seconds_left < b.seconds_left)
-	var budget := 0.55
+	var budget := 0.45
 	for enemy in visible:
 		var remaining := int(enemy.key_count) - (entered if enemy.id == locked else 0)
-		# 起手速度與整字均速會有落差，每個剩餘鍵預留一成時間。
-		budget += 0.35 + 1.10 * remaining / rate
+		# 手速已含看牌，不為每張重複加讀牌時間。急遽放慢的保護限當前字。
+		var speed := _word_rate if enemy.id == locked and _word_rate > 0 else rate
+		budget += remaining / speed
 		if locked < 0:
-			# 剛打完字時，下一隻至少留一次重新看牌和起手的機會。
-			budget = maxf(budget, 2.35)
+			budget = maxf(budget, 2.1)
+		if recorder and budget > enemy.seconds_left:
+			recorder.extended(budget - enemy.seconds_left, reason)
 		enemy.seconds_left = maxf(enemy.seconds_left, budget)

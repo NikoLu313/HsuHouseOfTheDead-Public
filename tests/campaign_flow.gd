@@ -50,6 +50,47 @@ func tick(seconds: float) -> void:
 	main._process(seconds)
 
 
+func click_center(control: Control) -> void:
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = control.get_global_rect().get_center()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		root.push_input(event, true)
+
+
+func gallery_zoom(menu: Control, book) -> void:
+	book.get_node("%WorldTabs").get_child(2).pressed.emit()
+	# Wait for the new entries and the nested containers to settle.
+	await process_frame
+	await process_frame
+	var screen := menu.get_global_rect()
+	var page: Control = book.get_node("%Page")
+	var zoom: Control = book.get_node("%ZoomView")
+	var image: TextureRect = book.get_node("%ZoomImage")
+	check(book.get_global_rect().is_equal_approx(screen) and book.get_node("Margin").get_global_rect().is_equal_approx(screen), "Gallery does not fill the title menu")
+	check(page.size.x >= root.get_visible_rect().size.x * 0.6 and page.size.y >= screen.size.y * 0.6, "Gallery preview too small")
+	check(book.get_node("%Backdrop").size.is_equal_approx(page.size), "Gallery picture does not fill preview")
+	click_center(page)
+	await process_frame
+	check(zoom.is_visible_in_tree() and zoom.get_global_rect().is_equal_approx(screen), "Gallery image did not expand")
+	check(image.is_visible_in_tree() and image.texture == Campaign.STAGES[6].picture, "Wrong enlarged wharf picture")
+	click_center(zoom)
+	check(not zoom.visible and book.visible and book.stage == 6 and book.entry == 0, "Click should restore the wharf page")
+	tap(KEY_SPACE)
+	check(zoom.visible, "Space should enlarge the picture")
+	tap(KEY_RIGHT)
+	check(zoom.visible and book.entry == 1 and image.texture == book.atlas, "Enlarged creature navigation")
+	tap(KEY_PAGEDOWN)
+	check(zoom.visible and book.stage == 7 and image.texture == Campaign.STAGES[7].picture, "Enlarged scene navigation")
+	tap(KEY_LEFT)
+	check(zoom.visible and image.texture == book.entries.back().boss.stance, "Enlarged boss navigation")
+	book._process(2.0)
+	check(image.texture == book.entries.back().boss.hit, "Enlarged boss animation")
+	tap(KEY_ESCAPE)
+	check(not zoom.visible and book.visible and book.stage == 7 and book.entry == book.entries.size() - 1, "Escape should keep the current gallery page")
+
+
 func books() -> void:
 	var menu: Control = main.title_menu
 	var version := "v%s" % ProjectSettings.get_setting("application/config/version")
@@ -128,6 +169,7 @@ func books() -> void:
 		tap(KEY_PAGEDOWN)
 	check(counts == {"場景":10, "小怪":27, "首領":9, "末代鑄字師":3}, "Wrong gallery totals")
 	check(scenes_seen.size() == 10 and sheets_seen.size() == 27, "Reused scene or monster art")
+	await gallery_zoom(menu, book)
 	tap(KEY_ESCAPE)
 	check(not book.visible, "Gallery return")
 	print("Checked 42 Hsu symbols and tones, 10 scenes, 27 animated monsters, 9 bosses and 3 final forms")
@@ -350,7 +392,7 @@ func run() -> void:
 	boot()
 	await process_frame
 	await process_frame
-	books()
+	await books()
 	main.title_menu.get_node("%StartGame").grab_focus()
 	tap(KEY_ENTER)
 	if not check(g.state == "travel", "Title did not launch campaign"):

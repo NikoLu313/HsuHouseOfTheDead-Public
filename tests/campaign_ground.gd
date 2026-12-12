@@ -9,6 +9,54 @@ func _initialize() -> void:
 	run.call_deferred()
 
 
+func check_station(place: Dictionary, ids: Array, rear: Dictionary, revealed: Dictionary, advanced: Dictionary) -> bool:
+	# Compare one projected body unit rather than the varying poses of individual sprites.
+	if not rear.has_all(ids) or not revealed.has_all(ids) or advanced.size() < 2:
+		push_error("%s: missing station arrivals, cards or sustained approaches" % place.id)
+		return false
+	for id in ids:
+		var before: Vector3 = rear[id]
+		var card: Vector3 = revealed[id]
+		if before.z < 0.08 or before.z > 0.145 or before.distance_to(card) > 0.018:
+			push_error("%s #%d: bad rear scale or jump at promotion: %s -> %s" % [place.id, id, before, card])
+			return false
+		if advanced.has(id):
+			var walk: Vector3 = advanced[id]
+			print("%s #%d (art x, foot y, unit height): " % [place.id, id], before, " -> ", card, " -> ", walk)
+			if walk.y <= card.y + 0.04 or walk.z <= card.z * 1.15:
+				push_error("%s #%d: no visible growth by mid-approach" % [place.id, id])
+				return false
+	return true
+
+
+func check_wharf(world, spawned: Dictionary, revealed: Dictionary, advanced: Dictionary) -> bool:
+	# In the plaza artwork the quay runs across the entire frame at 55% height.
+	# Detect a return to the narrow pier even if actors still obey its old boundary.
+	for column in 33:
+		var edge: float = world._ground_edge_y(column / 32.0)
+		if edge < 0.55 or edge > 0.59:
+			push_error("Wharf: edge %.3f outside plaza at column %d/32" % [edge, column])
+			return false
+	for side in [-1, 1]:
+		if not (spawned.has(side) and revealed.has(side) and advanced.has(side)):
+			push_error("Wharf: missing arrival, visible card or approach on side %d" % side)
+			return false
+		var start: Vector3 = spawned[side]
+		var card: Vector3 = revealed[side]
+		var walk: Vector3 = advanced[side]
+		print("Wharf side %d (art x, foot y, unit height): " % side, start, " -> ", card, " -> ", walk)
+		if (start.x - 0.5) * side < 0.28 or (start.x - walk.x) * side < 0.02:
+			push_error("Wharf: expected an inward approach from side %d" % side)
+			return false
+		if start.y > 0.70 or card.y > 0.70 or card.z < 0.07 or card.z > 0.13:
+			push_error("Wharf: incorrect rear depth or projected scale on side %d" % side)
+			return false
+		if walk.y <= card.y + 0.01 or walk.z <= card.z * 1.05:
+			push_error("Wharf: lit attacker stopped advancing or growing on side %d" % side)
+			return false
+	return true
+
+
 func run() -> void:
 	var main = Main.instantiate()
 	root.add_child(main)
@@ -19,8 +67,12 @@ func run() -> void:
 		main._start_level(stage, true)
 		var game = main.game
 		var place: Dictionary = Campaign.STAGES[stage]
+		var station: bool = place.world == 0
 		var seen := {}
 		var lit := {}
+		var spawned := {}
+		var revealed := {}
+		var advanced := {}
 		var max_above_px := 0.0
 		var next_clear: float = game.spawn_times.back() + 0.5
 		for frame in 1500:
@@ -37,6 +89,19 @@ func run() -> void:
 				var u: float = 0.5 + (foot.x - view.x * 0.5) / (view.y * main.world.ART_ASPECT)
 				var ground_y: float = main.world._ground_edge_y(u)
 				max_above_px = maxf(max_above_px, (ground_y - foot.y / view.y) * 720.0)
+				# In the station compare the last unlit frame with the first lit one, including refills.
+				if station or (place.id == "wharf" and enemy.id <= 2):
+					var head := cam.unproject_position(actor.to_global(Vector3.UP))
+					var sample := Vector3(u, foot.y / view.y, (foot.y - head.y) / view.y)
+					var key: int = enemy.id if station else enemy.side
+					if enemy.slot < 0:
+						if station or not seen.has(enemy.id):
+							spawned[key] = sample
+					elif not lit.has(enemy.id):
+						if main.plates.has(enemy.id) and main.plates[enemy.id].is_visible_in_tree():
+							revealed[key] = sample
+					elif enemy.progress >= (0.40 if station else 0.25) and not advanced.has(key):
+						advanced[key] = sample
 				seen[enemy.id] = true
 				if enemy.slot >= 0:
 					lit[enemy.id] = true
@@ -57,6 +122,10 @@ func run() -> void:
 						game.press(key)
 				next_clear += 0.7
 		print("%s: %d seen, %d lit, max above ground %.2f px at 720p" % [place.id, seen.size(), lit.size(), max_above_px])
+		if station and not check_station(place, seen.keys(), spawned, revealed, advanced):
+			failed = true
+		if place.id == "wharf" and not check_wharf(main.world, spawned, revealed, advanced):
+			failed = true
 		if seen.size() != game.WAVE_SIZE or lit.size() != game.WAVE_SIZE or max_above_px > 0.5 or game.state != "boss" or game.hp != 3:
 			push_error("Campaign ground check failed for " + place.id)
 			failed = true

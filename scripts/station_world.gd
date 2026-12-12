@@ -268,7 +268,13 @@ func _limit_actor_motion(current: Transform3D, desired: Transform3D, delta: floa
 	# Clamp the rendered foot after smoothing at its actual horizontal position.
 	depth = minf(depth, _depth_at_art_y(maxf(BACK_WALL_Y, _ground_edge_y(u))))
 	var size: float
-	if game.horde:
+	var place: Dictionary = Campaign.STAGES[game.stage_index]
+	if place.has("rear_scale") or place.has("plaza_marks"):
+		# 依平滑後的實際腳底深度取樣，後排、亮牌和擊退都沿用同一透視。
+		size = _ground_scale(depth, place)
+		if not game.horde:
+			size = move_toward(current.basis.get_scale().y, size, delta * MAX_SCALE_PER_SECOND)
+	elif game.horde:
 		# One perspective curve for the entire crowd, sampled at the rendered feet.
 		# Its slope preserves the scale-speed cap even during a full-speed recoil.
 		size = clampf(HORDE_CONTACT_SCALE + (HORDE_CONTACT_DEPTH - depth) * MAX_SCALE_PER_SECOND / MAX_DEPTH_PER_SECOND,
@@ -289,18 +295,65 @@ func _depth_at_art_y(v: float) -> float:
 	return FLOOR_PROJECTION / (v - FLOOR_HORIZON) - EYE_DEPTH_OFFSET
 
 
+func _ground_scale(depth: float, place: Dictionary) -> float:
+	var size: float
+	if place.has("rear_scale"):
+		# 車站的地面延伸到遠牆。依場景校準人物，靠近時漸漸收斂到原本的貼臉大小。
+		var far := smoothstep(HORDE_CONTACT_DEPTH, place.rear_distance, depth)
+		size = lerpf(HORDE_CONTACT_SCALE, place.rear_scale, far)
+	else:
+		size = clampf(HORDE_CONTACT_SCALE - (depth - HORDE_CONTACT_DEPTH) * 0.128, 0.84, HORDE_CONTACT_SCALE)
+	# 一般模式只有領頭怪會越過前排，最後一步保留原本的貼臉幅度。
+	if not game.horde:
+		size += 0.43 * (1.0 - smoothstep(4.28, 6.05, depth))
+	return size
+
+
+func _plaza_entry(enemy: Dictionary, age: float) -> Vector2:
+	var mark: Vector2 = enemy.plaza_mark
+	var entry := clampf(age / game.WALK_IN_TIME, 0.0, 1.0)
+	var u := mark.x + float(enemy.side) * 0.065 * (1.0 - entry)
+	var rear_y := _ground_edge_y(mark.x) + mark.y
+	if game.horde:
+		rear_y += 0.014 * smoothstep(game.WALK_IN_TIME, 8.0, age)
+	return Vector2(u, lerpf(_ground_edge_y(u) + 0.004, rear_y, entry))
+
+
+func _plaza_campaign_pose(enemy: Dictionary, leading_id: int) -> Transform3D:
+	var point := _plaza_entry(enemy, game.combat_time - enemy.entry_time)
+	if enemy.slot >= 0:
+		var contact_y := FLOOR_HORIZON + FLOOR_PROJECTION / (6.05 + EYE_DEPTH_OFFSET)
+		point = point.lerp(Vector2(0.185 + 0.21 * int(enemy.slot), contact_y), enemy.progress)
+	var depth := _depth_at_art_y(point.y)
+	if enemy.id == leading_id:
+		var remaining: float = game.seconds_left(enemy)
+		var close_in := 1.0 - smoothstep(0.87, 5.0, remaining)
+		var lunge := 1.0 - smoothstep(0.13, 0.91, remaining)
+		depth -= 1.05 * close_in + 0.72 * lunge
+		point.x = lerpf(point.x, 0.5, close_in * 0.66)
+	var size := _ground_scale(depth, Campaign.STAGES[game.stage_index])
+	return Transform3D(Basis.from_scale(Vector3.ONE * size), _floor_point(point.x, depth))
+
+
 func _horde_pose(enemy: Dictionary) -> Transform3D:
 	var waiting: bool = enemy.slot < 0
 	var sample_time: float = game.combat_time if waiting else enemy.revealed_at
 	var age := sample_time - float(enemy.entry_time)
 	var berth := int(enemy.berth)
 	var rank := floori(float(berth) / game.horde.REAR_X.size())
-	# Stagger the wing entrances in depth independently of left/right and card slot.
-	var origin_u: float = game.horde.waiting_x(enemy, sample_time)
-	var row := 0.014 + 0.016 * (berth % 3) + 0.026 * rank
-	row += 0.008 * smoothstep(0.0, 6.0, age) + 0.001 * sin(age * 0.52 + enemy.id)
-	# The station artwork can show ground behind the physical back wall.
-	var rear_y := maxf(_ground_edge_y(origin_u), BACK_WALL_Y) + row
+	var origin_u: float
+	var rear_y: float
+	if enemy.has("plaza_mark"):
+		var point := _plaza_entry(enemy, age)
+		origin_u = point.x
+		rear_y = point.y
+	else:
+		# Stagger the wing entrances in depth independently of left/right and card slot.
+		origin_u = game.horde.waiting_x(enemy, sample_time)
+		var row := 0.014 + 0.016 * (berth % 3) + 0.026 * rank
+		row += 0.008 * smoothstep(0.0, 6.0, age) + 0.001 * sin(age * 0.52 + enemy.id)
+		# The station artwork can show ground behind the physical back wall.
+		rear_y = maxf(_ground_edge_y(origin_u), BACK_WALL_Y) + row
 	# The route only places the feet. Waiting and lit actors share the renderer's scale.
 	if waiting:
 		return Transform3D(Basis.IDENTITY, _floor_point(origin_u, _depth_at_art_y(rear_y)))
@@ -315,11 +368,13 @@ func _horde_pose(enemy: Dictionary) -> Transform3D:
 
 
 func _enemy_pose(enemy: Dictionary, leading_id: int) -> Transform3D:
+	if game.horde:
+		return _horde_pose(enemy)
+	if enemy.has("plaza_mark"):
+		return _plaza_campaign_pose(enemy, leading_id)
 	var place: Dictionary = Campaign.STAGES[game.stage_index]
 	var station: bool = place.world == 0
 	var back: float = place.rear_distance
-	if game.horde:
-		return _horde_pose(enemy)
 	var width: float = place.entry_width
 	var front_distance := 7.2 if station else 6.05
 	var side := int(enemy.side)
@@ -329,24 +384,28 @@ func _enemy_pose(enemy: Dictionary, leading_id: int) -> Transform3D:
 	var entry := smoothstep(0.0, game.WALK_IN_TIME, game.combat_time - enemy.entry_time)
 	var u := lerpf(0.5 + width * side, rear_u, entry)
 	var distance := lerpf(back + (1.5 if station else 0.4), rear_distance, entry)
-	# 港岸、紅毯等遠端地面在繪景中較低，依投影深度補償亮牌時的大小。
-	var body_scale := 0.82 * back / 16.5
+	var walk := 0.0
+	var close_in := 0.0
+	var lunge := 0.0
 	if enemy.slot >= 0:
 		var progress := float(enemy.progress)
 		var lane := 0.17 + 0.22 * int(enemy.slot)
-		var walk := 1.0 - pow(1.0 - progress, 1.65)
+		walk = 1.0 - pow(1.0 - progress, 1.65)
 		u = lerpf(rear_u, lane, smoothstep(0.0, 0.22, progress))
 		# 插值透視大小，使剛亮牌時也看得出向前移動。
 		distance = 1.0 / lerpf(1.0 / rear_distance, 1.0 / front_distance, walk)
-		body_scale = lerpf(body_scale, 1.42, walk)
 		if enemy.id == leading_id:
 			# 最先抵達的怪踏入鏡頭前，最後一步再撲近。其餘三張詞牌仍留在各自的走道。
 			var seconds_left: float = game.seconds_left(enemy)
-			var close_in := 1.0 - smoothstep(0.87, 5.0, seconds_left)
-			var lunge := 1.0 - smoothstep(0.13, 0.91, seconds_left)
+			close_in = 1.0 - smoothstep(0.87, 5.0, seconds_left)
+			lunge = 1.0 - smoothstep(0.13, 0.91, seconds_left)
 			distance -= (front_distance - 5.0) * close_in + 0.72 * lunge
-			body_scale += 0.54 * close_in + 0.27 * lunge
 			u = lerpf(u, 0.5 + (lane - 0.5) * 0.34, close_in)
+	var body_scale: float
+	if station:
+		body_scale = _ground_scale(distance, place)
+	else:
+		body_scale = lerpf(0.82 * back / 16.5, 1.42, walk) + 0.54 * close_in + 0.27 * lunge
 	return Transform3D(Basis.from_scale(Vector3.ONE * body_scale), _floor_point(u, distance))
 
 
@@ -396,6 +455,8 @@ func _sync_actors(delta: float) -> void:
 			_actors[id] = _make_actor(enemy.kind, id)
 			_actors[id].transform = pose
 		var actor: Creature = _actors[id]
+		# 車站未亮牌的怪物留在雨棚陰影裡。補位只改明暗，不額外縮放。
+		actor.in_shadow = _station < 3 and enemy.slot < 0
 		actor.face_right(pose.origin.x < 0.0)
 
 		actor.show()

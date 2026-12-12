@@ -19,6 +19,7 @@ func _ready() -> void:
 		"beacon": _sequence([494, 247, 523, 261], 0.15),
 		"printshop": _sequence([110, 220, 98, 196, 73], 0.13),
 		"combat": _sequence([370, 494], 0.09),
+		"reinforcement": _sequence([349, 466, 349, 698], 0.105),
 		"hit": _sequence([880, 554], 0.042),
 		"clear": _sequence([659, 988], 0.068),
 		"wrong": _sequence([170], 0.055),

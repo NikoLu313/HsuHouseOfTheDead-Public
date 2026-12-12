@@ -3,11 +3,13 @@ extends Control
 signal start_requested()
 signal continue_requested()
 signal boss_requested(stage: int, form: int)
-signal horde_requested()
+signal horde_requested(stage: int)
 signal exit_requested()
 
 const LevelGame := preload("res://scripts/level_game.gd")
+const HordeCard := preload("res://scenes/horde_card.tscn")
 var has_checkpoint := false
+var last_horde_stage := 0
 
 
 func _ready() -> void:
@@ -34,7 +36,17 @@ func _ready() -> void:
 			option.custom_minimum_size = Vector2(205, 46)
 			option.pressed.connect(boss_requested.emit.bind(stage, form))
 			%BossChoices.add_child(option)
-	%HordeMode.pressed.connect(horde_requested.emit)
+	%HordeMode.pressed.connect(open_horde_picker)
+	%HordeBack.pressed.connect(_close_book.bind(%HordePicker, %HordeMode))
+	for stage in LevelGame.Campaign.FINAL_STAGE:
+		var place: Dictionary = LevelGame.STAGES[stage]
+		var card: Button = HordeCard.instantiate()
+		card.get_node("Preview").texture = place.picture
+		card.get_node("Caption").text = "%s　%s" % [place.code, place.name]
+		card.get_node("Key").text = str(stage + 1)
+		card.accessibility_name = "%s %s" % [place.code, place.name]
+		card.pressed.connect(horde_requested.emit.bind(stage))
+		%HordeChoices.add_child(card)
 	%HowTo.pressed.connect(open_guide)
 	%GalleryButton.pressed.connect(open_gallery)
 	%Gallery.closed.connect(_close_book.bind(%Gallery, %GalleryButton))
@@ -92,6 +104,7 @@ func _new_campaign() -> void:
 func open(point_name: String = "", disk_error: bool = false) -> void:
 	show()
 	%BossPicker.hide()
+	%HordePicker.hide()
 	%Gallery.hide()
 	%HowToPanel.hide()
 	$Poster.show()
@@ -113,21 +126,31 @@ func open_boss_picker() -> void:
 	%BossChoices.get_child(0).grab_focus()
 
 
-func _boss_picker_key(key: int) -> bool:
-	var choices: Array = %BossChoices.get_children()
-	var back: Button = %BossBack
+func open_horde_picker() -> void:
+	$Poster.hide()
+	%HordePicker.show()
+	%HordeChoices.get_child(last_horde_stage).grab_focus()
+
+
+func _picker_key(key: int, grid: GridContainer, back: Button) -> bool:
+	var choices := grid.get_children()
 	var focused := get_viewport().gui_get_focus_owner()
 	var pos := choices.find(focused)
-	var columns: int = %BossChoices.columns
+	var columns := grid.columns
 	match key:
 		KEY_ESCAPE:
-			_close_book(%BossPicker, %BossChallenge)
+			back.pressed.emit()
 		KEY_ENTER, KEY_KP_ENTER:
 			if focused is Button:
 				focused.pressed.emit()
 		KEY_LEFT, KEY_RIGHT:
 			if pos >= 0:
 				choices[posmod(pos + (-1 if key == KEY_LEFT else 1), choices.size())].grab_focus()
+			elif grid == %HordeChoices and %HordeHistory.visible:
+				if focused == back:
+					%HordeHistory.grab_focus()
+				else:
+					back.grab_focus()
 		KEY_UP, KEY_DOWN:
 			if pos < 0:
 				choices[0 if key == KEY_DOWN else choices.size() - columns].grab_focus()
@@ -160,8 +183,16 @@ func _close_book(book: Control, button: Button) -> void:
 
 
 func handle_key(key: int) -> bool:
+	if %HordePicker.visible:
+		if key >= KEY_1 and key <= KEY_9:
+			%HordeChoices.get_child(key - KEY_1).pressed.emit()
+			return true
+		if key >= KEY_KP_1 and key <= KEY_KP_9:
+			%HordeChoices.get_child(key - KEY_KP_1).pressed.emit()
+			return true
+		return _picker_key(key, %HordeChoices, %HordeBack)
 	if %BossPicker.visible:
-		return _boss_picker_key(key)
+		return _picker_key(key, %BossChoices, %BossBack)
 	if %Gallery.visible:
 		return %Gallery.handle_key(key)
 	if %HowToPanel.visible:

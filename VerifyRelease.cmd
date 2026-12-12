@@ -21,11 +21,11 @@ if not defined pack (
     call :check_log import
     if errorlevel 1 goto failed
 )
-for %%S in (campaign_flow act_entrances stage_words boss_words hsu_coverage campaign_ground endless_horde horde_formation horde_stride horde_pace) do (
+for %%S in (campaign_flow act_entrances stage_words boss_words hsu_coverage campaign_ground endless_horde horde_formation horde_stride horde_pace reading_rules horde_records horde_history horde_report horde_pressure) do (
     call :suite %%S
     if errorlevel 1 goto failed
 )
-echo PASS: all 10 game test suites.
+echo PASS: all 15 game test suites.
 popd
 exit /b 0
 

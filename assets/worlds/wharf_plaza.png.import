@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://jy0glhsb4qm4"
-path="res://.godot/imported/wharf.jpg-e51b8a86cb8a7a549eb9ca2889ca20c0.ctex"
+uid="uid://cefdtypp2kwrc"
+path="res://.godot/imported/wharf_plaza.png-917f0ccdbd5f2ff196a113a41f3291ba.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/worlds/wharf.jpg"
-dest_files=["res://.godot/imported/wharf.jpg-e51b8a86cb8a7a549eb9ca2889ca20c0.ctex"]
+source_file="res://assets/worlds/wharf_plaza.png"
+dest_files=["res://.godot/imported/wharf_plaza.png-917f0ccdbd5f2ff196a113a41f3291ba.ctex"]
 
 [params]
 

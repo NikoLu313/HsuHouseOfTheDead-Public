@@ -4,6 +4,7 @@ signal changed()
 signal struck(id: int, eliminated: bool)
 signal hurt()
 signal wrong()
+signal reinforcement_arrived(side: int)
 signal checkpoint_reached(point: Dictionary)
 signal boss_words_shown(id: String, words: Array)
 
@@ -21,6 +22,8 @@ const Lexicon := preload("res://scripts/station_lexicon.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const CampaignLexicon := preload("res://scripts/campaign_lexicon.gd")
 const EndlessHorde := preload("res://scripts/endless_horde.gd")
+const HordeRecorder := preload("res://scripts/horde_recorder.gd")
+const ReadingRules := preload("res://scripts/reading_rules.gd")
 const STAGES := Campaign.STAGES
 const PLATFORM_STAGE := 0
 const SIGNAL_STAGE := 1
@@ -84,11 +87,14 @@ var boss_phase_left := 0.0
 
 var remembered_horde_rate := 0.0
 var horde: EndlessHorde
+var record_horde := false
+var recorder: HordeRecorder
 var combat_time := 0.0
 var spawn_times: Array[float] = []
 var _word_deck: Array = []
 var _recent_words := {}
 var _wave_banks := {}
+var _start_keys := {}
 var _practice_pools := {}
 var _practice: Dictionary
 static var _reading_key_sets := {}
@@ -114,8 +120,13 @@ func start(first_stage: int = PLATFORM_STAGE, opening_word: String = "") -> void
 		_opening_word = opening_word
 
 
-func start_horde(stage: int = -1) -> void:
-	_reset_round("horde", randi_range(0, Campaign.FINAL_STAGE - 1) if stage < 0 else stage)
+func start_horde(stage: int, opening_word: String = "") -> void:
+	if stage < 0 or stage >= Campaign.FINAL_STAGE:
+		push_error("Invalid horde stage: %d" % stage)
+		return
+	_reset_round("horde", stage)
+	if horde.bank.has(opening_word):
+		_opening_word = opening_word
 
 
 func start_boss_challenge(stage: int = PLATFORM_STAGE, form: int = 0, repeat: bool = false) -> void:
@@ -146,7 +157,11 @@ func _enter_stage(stage: int, next_state: String, form: int = 0) -> void:
 	state = next_state
 	stage_index = stage
 	horde = EndlessHorde.new(STAGES[stage].world, remembered_horde_rate) if next_state == "horde" else null
+	recorder = null
 	if horde:
+		if record_horde:
+			recorder = HordeRecorder.new(horde.rate, horde.measured_rate)
+			horde.recorder = recorder
 		var world: int = STAGES[stage].world
 		if _horde_decks.has(world):
 			horde.deck = _horde_decks[world]
@@ -207,6 +222,8 @@ func _wave_bank() -> Dictionary:
 		var base: Dictionary = Lexicon.STATION_WORDS[stop_index] if stage_index < 3 else CampaignLexicon.WAVES[place.id]
 		var bank := base.duplicate()
 		bank.merge(EndlessHorde.WorldLexicon.WORDS[place.world])
+		for word: String in bank:
+			bank[word] = ReadingRules.resolve(word, bank[word])
 		_wave_banks[stage_index] = bank
 	return _wave_banks[stage_index]
 
@@ -225,7 +242,24 @@ func _spawn_enemy() -> void:
 		"slot": -1, "progress": 0.0, "char_index": 0}
 	if horde:
 		enemy.berth = horde.rear_berth(enemies, enemy.side, next_id)
+		var first_reinforcement := horde.burst_left == EndlessHorde.BURST_SIZE
 		horde.spawned(next_id, combat_time, enemies.size() + 1)
+		if first_reinforcement:
+			reinforcement_arrived.emit(enemy.side)
+	if STAGES[stage_index].has("plaza_marks"):
+		var marks: Array = STAGES[stage_index].plaza_marks
+		var berth: int = enemy.berth if horde else floori(index / 2.0)
+		var row := floori(float(berth) / marks.size())
+		var mark: Vector2 = marks[berth % marks.size()]
+		# 補位與爆潮共用這個落腳點。相鄰排橫向交錯，始終留在岸燈前。
+		var tier := floori(row / 2.0)
+		mark.x += 0.036 * (row % 2) + 0.014 * tier
+		if (row % 2 == 1) != (enemy.side > 0):
+			mark.y = 0.092 - mark.y
+		mark.y += 0.009 * tier
+		if enemy.side > 0:
+			mark.x = 1.0 - mark.x
+		enemy.plaza_mark = mark
 	enemies.append(enemy)
 	next_id += 1
 
@@ -236,8 +270,10 @@ func _fill_front() -> bool:
 	for enemy in enemies:
 		if enemy.slot >= 0:
 			free.erase(enemy.slot)
-			used_keys[enemy.first_key] = true
-			used_keys[keys_for_enemy(enemy)[0]] = true
+			for key in enemy.first_keys:
+				used_keys[key] = true
+			for key in _initials(enemy.readings[enemy.char_index]):
+				used_keys[key] = true
 	var promoted := false
 	for enemy in enemies:
 		if free.is_empty():
@@ -254,7 +290,7 @@ func _fill_front() -> bool:
 			continue
 		var bank := horde.bank if horde else _wave_bank()
 		var readings := Array(String(bank[word]).split(" "))
-		var first_key: String = HSU[readings[0][0]]
+		var starts := _initials(readings[0])
 		enemy.slot = free.pop_front() if enemy.side < 0 else free.pop_back()
 		if horde:
 			enemy.revealed_at = combat_time
@@ -262,8 +298,10 @@ func _fill_front() -> bool:
 			enemy.route_to = landing
 		enemy.word = word
 		enemy.readings = readings
-		enemy.first_key = first_key
-		used_keys[first_key] = true
+		enemy.first_keys = starts
+		enemy.first_key = starts[0]
+		for key in starts:
+			used_keys[key] = true
 		_practice.count += 1
 		_practice.last_word[word] = _practice.count
 		for key in _practice_keys(bank[word]):
@@ -308,8 +346,20 @@ func _coverage_score(reading: String) -> float:
 	return oldest + 0.25 * age_sum / keys_used.size()
 
 
+func _initials(reading: String) -> Array[String]:
+	# 許氏的不同注音可能共鍵。先轉實體鍵再去重，也能處理輕聲在前的注音。
+	if not _start_keys.has(reading):
+		var starts: Array[String] = []
+		for option in reading.get_slice(" ", 0).split("/"):
+			var key: String = _keys_for_reading(option)[0]
+			if key not in starts:
+				starts.append(key)
+		_start_keys[reading] = starts
+	return _start_keys[reading]
+
+
 func _next_wave_word(used_keys: Dictionary, id: int) -> String:
-	if not horde and id == 1 and not _opening_word.is_empty():
+	if id == 1 and not _opening_word.is_empty():
 		return _opening_word
 	var bank := horde.bank if horde else _wave_bank()
 	var deck := horde.deck if horde else _word_deck
@@ -321,7 +371,12 @@ func _next_wave_word(used_keys: Dictionary, id: int) -> String:
 	var repeat_window := bank.size() - 1 if horde else floori(bank.size() * 0.65)
 	var fallback := ""
 	for word: String in deck:
-		if used_keys.has(HSU[String(bank[word])[0]]):
+		var reserved := false
+		for key in _initials(bank[word]):
+			if used_keys.has(key):
+				reserved = true
+				break
+		if reserved:
 			continue
 		if not horde and (word.length() > 2) != want_long:
 			if fallback.is_empty():
@@ -386,6 +441,10 @@ func advance(delta: float) -> void:
 			if horde:
 				horde.active_seconds += step
 		combat_time += step
+		if horde:
+			horde.clock = combat_time
+		if recorder:
+			recorder.advance(combat_time, step, not front.is_empty())
 		delta -= step
 		for enemy in enemies:
 			if enemy.slot >= 0:
@@ -406,8 +465,9 @@ func advance(delta: float) -> void:
 			continue
 
 		hp -= 1
+		var rate_before_hit := horde.rate if horde else 0.0
 		if horde:
-			horde.break_streak()
+			horde.break_streak("hit")
 		if hp == 0:
 			state = "defeat"
 			target_id = -1
@@ -423,11 +483,13 @@ func advance(delta: float) -> void:
 					other.route_from = (horde.route_x(other) - pushed * other.route_to) / (1.0 - pushed)
 				other.progress = pushed
 			if horde:
-				horde.rate = maxf(0.18, horde.rate * 0.75)
+				horde.take_hit(combat_time)
 				for enemy in enemies:
 					if enemy.slot >= 0:
 						enemy.seconds_left = (1.0 - float(enemy.progress)) * horde.travel_seconds(Campaign.WALKING_BOSSES.has(enemy.kind))
-				horde.reserve_time(enemies, target_id, typed.size())
+				horde.reserve_time(enemies, target_id, typed.size(), "hit")
+		if recorder:
+			recorder.hit(rate_before_hit, horde.rate)
 		hurt.emit()
 		changed.emit()
 
@@ -483,7 +545,8 @@ func _next_boss_word() -> void:
 		passage_line = line_index
 		var line: Array = passage[line_index]
 		var sentence: String = line[0]
-		var syllables: PackedStringArray = line[1].split(" ")
+		# 先解析整句的詞義，四臂雙卡的分界不應改變讀音。
+		var syllables := ReadingRules.resolve(sentence, line[1]).split(" ")
 		var split: int = line[2] if boss_id == "four_arm" else sentence.length()
 		boss_target = _card(sentence.left(split), " ".join(syllables.slice(0, split)))
 		boss_cards.assign([boss_target])
@@ -553,7 +616,7 @@ func _advance_boss(delta: float) -> void:
 func nearest_enemy(first_key: String = "") -> Dictionary:
 	var nearest: Dictionary = {}
 	for enemy in enemies:
-		if enemy.slot < 0 or (not first_key.is_empty() and enemy.first_key != first_key):
+		if enemy.slot < 0 or (not first_key.is_empty() and first_key not in enemy.first_keys):
 			continue
 		if nearest.is_empty() or seconds_left(enemy) < seconds_left(nearest):
 			nearest = enemy
@@ -594,6 +657,12 @@ func keys_for_enemy(enemy: Dictionary) -> Array:
 	return _keys_for_reading(enemy.readings[char_index].get_slice("/", 0))
 
 
+func initial_hint(enemy: Dictionary) -> String:
+	if enemy.is_empty() or enemy.char_index >= enemy.readings.size():
+		return ""
+	return "/".join(_initials(enemy.readings[enemy.char_index])).to_upper()
+
+
 func _matching_readings(enemy: Dictionary, prefix: Array) -> PackedStringArray:
 	if enemy.is_empty() or enemy.char_index >= enemy.readings.size():
 		return []
@@ -627,15 +696,18 @@ func press(key: String) -> bool:
 	if state == "boss":
 		if boss_cards.size() == 2 and second_card_delay == 0.0 and target_id == -1:
 			for card in boss_cards:
-				var next_keys := keys_for_enemy(card)
-				if not next_keys.is_empty() and next_keys[0] == key:
+				if card.char_index < card.readings.size() and key in _initials(card.readings[card.char_index]):
 					boss_target = card
 					break
 		enemy = boss_target
 	elif enemy.is_empty():
 		enemy = nearest_enemy(key)
 	var options := _matching_readings(enemy, typed + [key])
+	if horde:
+		horde.note_key(not options.is_empty())
 	if options.is_empty():
+		if recorder:
+			recorder.wrong_key(target_id == -1, nearest_enemy().is_empty())
 		if horde:
 			horde.break_streak()
 		wrong.emit()
@@ -645,11 +717,19 @@ func press(key: String) -> bool:
 	typed.append(key)
 	if state == "combat":
 		_practice.last_pressed[key] = _practice.count
-	if horde and (horde.slowed_during_word(typed.size()) or newly_locked):
-		horde.reserve_time(enemies, target_id, typed.size())
-	if typed.size() == _keys_for_reading(options[0]).size():
+	var syllable_done := typed.size() == _keys_for_reading(options[0]).size()
+	# 取最後一鍵生效前的最短倒數，戰報開關不影響調速。
+	var urgent := nearest_enemy() if horde else {}
+	var slack: float = urgent.seconds_left if horde else 0.0
+	if recorder:
+		recorder.correct_key(newly_locked, enemy.id == urgent.id, horde.active_seconds)
+	if horde and not syllable_done:
+		var slowed := horde.slowed_during_word(typed.size())
+		if slowed or newly_locked:
+			horde.reserve_time(enemies, target_id, typed.size(), "slow" if slowed else "lock")
+	if syllable_done:
 		if horde:
-			horde.finished(typed.size(), combat_time)
+			horde.finished(typed.size(), combat_time, slack)
 			remembered_horde_rate = horde.measured_rate
 		typed.clear()
 		enemy.char_index += 1
@@ -707,8 +787,10 @@ func _strike_regular(enemy: Dictionary, eliminated: bool) -> void:
 func backspace() -> bool:
 	if typed.is_empty() or not (state == "combat" or (state == "boss" and boss_phase == "word")):
 		return false
+	if recorder:
+		recorder.backspace()
 	if horde:
-		horde.break_streak()
+		horde.break_streak("backspace")
 	typed.pop_back()
 	changed.emit()
 	return true

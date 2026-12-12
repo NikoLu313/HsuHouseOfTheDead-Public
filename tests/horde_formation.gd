@@ -42,8 +42,13 @@ func inspect(stage: int) -> void:
 		if place.id == "gate":
 			var stone_road := 0.72 if u < 0.14 or u > 0.86 else 0.64
 			check(v >= stone_road, "Gate: feet over fence or castle wall")
+		elif place.id == "wharf":
+			check(v >= 0.55 and boundary <= 0.59, "Wharf: feet or boundary outside the paved plaza")
 		if enemy.slot < 0:
 			check(v <= maxf(0.43, boundary) + 0.115, "%s: waiting mob left rear ground" % place.id)
+			if place.world == 0:
+				var height := apparent_height / viewport_size.y
+				check(height >= 0.08 and height <= 0.145, "%s: rear unit height %.3f outside station range" % [place.id, height])
 			for other in waiting:
 				check(pos.distance_to(other) > 0.1, "Waiting enemies share a position")
 			waiting.append(pos)
@@ -71,6 +76,54 @@ func inspect(stage: int) -> void:
 func tick(seconds: float) -> void:
 	for frame in roundi(seconds * 60.0):
 		main._process(1.0 / 60.0)
+
+
+func check_approach(stage: int) -> void:
+	# Track both flanks from the last unlit frame through promotion into the approach.
+	var place: Dictionary = Game.Campaign.STAGES[stage]
+	seed(320)
+	main.game.remembered_horde_rate = 1.8
+	main._start_horde(stage)
+	var cam: Camera3D = main.world.camera
+	var view := cam.get_viewport().get_visible_rect().size
+	var rear := {}
+	var revealed := {}
+	var advanced := {}
+	for frame in 420:
+		main._process(1.0 / 60.0)
+		if main.game.hp < 3:
+			break
+		for enemy in main.game.enemies:
+			if enemy.id > 2 or advanced.has(enemy.side):
+				continue
+			var actor: Node3D = main.world._actors[enemy.id]
+			var foot := cam.unproject_position(actor.global_position)
+			var head := cam.unproject_position(actor.to_global(Vector3.UP))
+			var sample := Vector3(foot.x / view.x, foot.y / view.y, (foot.y - head.y) / view.y)
+			if enemy.slot < 0:
+				rear[enemy.side] = sample
+			elif not revealed.has(enemy.side):
+				check(main.plates.has(enemy.id) and main.plates[enemy.id].is_visible_in_tree(), "%s: card hidden on promotion" % place.id)
+				revealed[enemy.side] = sample
+			elif enemy.progress >= 0.45:
+				advanced[enemy.side] = sample
+		if advanced.size() == 2:
+			break
+	for side in [-1, 1]:
+		if not (rear.has(side) and revealed.has(side) and advanced.has(side)):
+			check(false, "%s: missing flank approach on side %d" % [place.id, side])
+			continue
+		var before: Vector3 = rear[side]
+		var card: Vector3 = revealed[side]
+		var walk: Vector3 = advanced[side]
+		print("%s horde side %d (screen x, foot y, unit height): " % [place.id, side], before, " -> ", card, " -> ", walk)
+		check(before.distance_to(card) < 0.01, "%s: sudden position or scale jump on promotion" % place.id)
+		if place.id == "wharf":
+			check(card.y >= 0.55 and card.y <= 0.70 and card.z >= 0.07 and card.z <= 0.13, "Wharf: wrong rear depth or scale")
+			check((card.x - 0.5) * side > 0.25 and (card.x - walk.x) * side > 0.02, "Wharf: no inward diagonal from flank")
+		else:
+			check(card.z >= 0.08 and card.z <= 0.145, "%s: wrong first-card scale" % place.id)
+		check(walk.y > card.y + 0.04 and walk.z > card.z * 1.10, "%s: lit attacker did not grow with depth" % place.id)
 
 
 func check_crossing() -> void:
@@ -127,6 +180,8 @@ func run() -> void:
 	main.practice = true
 	if "--horde-gate" in OS.get_cmdline_user_args() or "--horde-gate-fixed" in OS.get_cmdline_user_args():
 		check(main.game.horde != null and main.game.stage_index == Game.Campaign.stage_for_id("gate"), "Gate practice entry failed")
+	if "--horde-wharf" in OS.get_cmdline_user_args():
+		check(main.game.horde != null and main.game.stage_index == Game.Campaign.stage_for_id("wharf"), "Wharf practice entry failed")
 	for stage in Game.Campaign.FINAL_STAGE:
 		seed(314 + stage)
 		main.world.reset()
@@ -166,15 +221,19 @@ func run() -> void:
 				main.game.press(key)
 		tick(2.1)
 		inspect(stage)
-		# Fill the ordinary queue, then send three reinforcements through the burst scheduler.
+		# Fill the ordinary queue, then send six reinforcements through the burst scheduler.
 		var g: Game = main.game
 		while g.enemies.size() < g.horde.NORMAL_LIMIT:
 			g._spawn_enemy()
 		g.horde.burst_left = g.horde.BURST_SIZE
 		g.horde.next_spawn = g.combat_time
-		tick(1.4)
-		check(g.enemies.size() == g.horde.QUEUE_LIMIT, "Burst did not fill all 27 positions")
+		tick(1.9)
+		check(g.enemies.size() == g.horde.QUEUE_LIMIT, "Burst did not fill all 30 positions")
 		inspect(stage)
+	for stage in Game.Campaign.FINAL_STAGE:
+		var place: Dictionary = Game.Campaign.STAGES[stage]
+		if place.world == 0 or place.id == "wharf":
+			check_approach(stage)
 	await create_timer(1.1).timeout
 	main.queue_free()
 	await process_frame

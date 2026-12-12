@@ -7,6 +7,8 @@
 [ext_resource type="PackedScene" path="res://scenes/boss_duel.tscn" id="5"]
 
 [ext_resource type="Shader" path="res://assets/entrances/act_entrance.gdshader" id="6"]
+[ext_resource type="Script" path="res://scripts/horde_report.gd" id="7"]
+[ext_resource type="Script" path="res://scripts/horde_alert.gd" id="8"]
 
 [sub_resource type="ShaderMaterial" id="ActEntranceMaterial"]
 shader = ExtResource("6")
@@ -48,6 +50,15 @@ mouse_filter = 2
 
 [node name="BossDuel" parent="Interface/Hud" instance=ExtResource("5")]
 unique_name_in_owner = true
+
+[node name="HordeAlert" type="Control" parent="Interface/Hud"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+script = ExtResource("8")
 
 [node name="Markers" type="Control" parent="Interface/Hud"]
 unique_name_in_owner = true
@@ -238,6 +249,12 @@ theme_type_variation = &"Muted"
 theme_override_font_sizes/font_size = 14
 autowrap_mode = 3
 
+[node name="Review" type="Button" parent="Interface/Hud/Overlay/Center/Card/Text"]
+unique_name_in_owner = true
+visible = false
+mouse_default_cursor_shape = 2
+text = "本場分析　F2"
+
 [node name="Actions" type="HBoxContainer" parent="Interface/Hud/Overlay/Center/Card/Text"]
 theme_override_constants/separation = 12
 
@@ -260,3 +277,12 @@ text = "回主選單"
 
 [node name="TitleMenu" parent="Interface/Hud" instance=ExtResource("4")]
 unique_name_in_owner = true
+
+[node name="HordeReport" type="ColorRect" parent="Interface/Hud"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.01, 0.028, 0.038, 0.93)
+script = ExtResource("7")

@@ -10,6 +10,7 @@ const FALL_SECONDS := 0.58
 const CENTER_ABOVE_SOLE := 84.0 # 176px 單格中心到腳底的原圖距離。
 
 var dying := false
+var in_shadow := false
 
 var _figure := Sprite3D.new()
 var _drawn_facing_right := false
@@ -91,5 +92,8 @@ func animate(delta: float, locked: bool) -> bool:
 		return true
 	_step_time += delta
 	_figure.frame = WALK[floori(_step_time * _step_rate) % WALK.size()]
-	_figure.modulate = Color(1.10, 1.02, 0.91) if locked else Color.WHITE
+	if in_shadow:
+		_figure.modulate = Color(0.62, 0.68, 0.74)
+	else:
+		_figure.modulate = Color(1.10, 1.02, 0.91) if locked else Color.WHITE
 	return true
