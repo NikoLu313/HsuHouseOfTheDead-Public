@@ -1,0 +1,451 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/title_menu.gd" id="Menu"]
+[ext_resource type="Texture2D" path="res://assets/title/station_master.jpg" id="Artwork"]
+
+[ext_resource type="PackedScene" path="res://scenes/gallery.tscn" id="GalleryScene"]
+[ext_resource type="PackedScene" path="res://scenes/menu_caption.tscn" id="MenuCaption"]
+
+[sub_resource type="SystemFont" id="Song"]
+font_names = PackedStringArray("Noto Serif TC", "Source Han Serif TC", "PMingLiU", "Songti TC", "MingLiU")
+font_weight = 900
+
+[sub_resource type="FontVariation" id="Wordmark"]
+base_font = SubResource("Song")
+variation_embolden = 0.05
+variation_transform = Transform2D(1, 0, -0.11, 1, 0, 0)
+spacing_glyph = -3
+
+[sub_resource type="SystemFont" id="EnglishDisplay"]
+font_names = PackedStringArray("Times New Roman", "Georgia", "Liberation Serif")
+font_weight = 700
+font_italic = true
+
+[sub_resource type="SystemFont" id="InterfaceFont"]
+font_names = PackedStringArray("Microsoft JhengHei UI", "Noto Sans TC", "PingFang TC", "Noto Sans CJK TC")
+font_weight = 700
+
+[sub_resource type="SystemFont" id="KeyFont"]
+font_names = PackedStringArray("Consolas", "Courier New", "DejaVu Sans Mono")
+font_weight = 700
+
+[sub_resource type="Gradient" id="ShadeStops"]
+offsets = PackedFloat32Array(0, 0.36, 0.59, 0.82, 1)
+colors = PackedColorArray(0.045, 0.032, 0.047, 0.63, 0.045, 0.032, 0.047, 0.44, 0.045, 0.032, 0.047, 0.11, 0.045, 0.032, 0.047, 0.01, 0.045, 0.032, 0.047, 0.03)
+
+[sub_resource type="GradientTexture2D" id="InkShade"]
+gradient = SubResource("ShadeStops")
+width = 512
+height = 8
+fill_to = Vector2(1, 0)
+
+[sub_resource type="StyleBoxFlat" id="Idle"]
+content_margin_left = 17.0
+content_margin_right = 16.0
+content_margin_top = 3.0
+content_margin_bottom = 4.0
+bg_color = Color(0.10, 0.065, 0.075, 0.38)
+border_width_left = 2
+border_color = Color(0.67, 0.47, 0.41, 0.73)
+skew = Vector2(-0.07, 0)
+
+[sub_resource type="StyleBoxFlat" id="Selected"]
+content_margin_left = 17.0
+content_margin_right = 16.0
+content_margin_top = 3.0
+content_margin_bottom = 4.0
+bg_color = Color(0.57, 0.12, 0.13, 0.98)
+border_width_left = 5
+border_width_bottom = 1
+border_color = Color(1, 0.77, 0.60, 1)
+skew = Vector2(-0.07, 0)
+
+[sub_resource type="StyleBoxFlat" id="Hovered"]
+content_margin_left = 17.0
+content_margin_right = 16.0
+content_margin_top = 3.0
+content_margin_bottom = 4.0
+bg_color = Color(0.46, 0.13, 0.14, 0.95)
+border_width_left = 4
+border_color = Color(0.97, 0.67, 0.53, 1)
+skew = Vector2(-0.07, 0)
+
+[sub_resource type="StyleBoxFlat" id="Pressed"]
+content_margin_left = 17.0
+content_margin_right = 16.0
+content_margin_top = 3.0
+content_margin_bottom = 4.0
+bg_color = Color(0.73, 0.18, 0.17, 1)
+border_width_left = 5
+border_color = Color(1, 0.86, 0.68, 1)
+skew = Vector2(-0.07, 0)
+
+[sub_resource type="StyleBoxFlat" id="Instructions"]
+content_margin_left = 28.0
+content_margin_top = 21.0
+content_margin_right = 28.0
+content_margin_bottom = 24.0
+bg_color = Color(0.083, 0.065, 0.079, 0.99)
+border_width_top = 3
+border_width_bottom = 1
+border_color = Color(0.83, 0.28, 0.22, 1)
+
+[sub_resource type="Theme" id="MenuTheme"]
+default_font = SubResource("InterfaceFont")
+default_font_size = 17
+Label/colors/font_color = Color(0.96, 0.91, 0.80, 1)
+MenuCaption/base_type = &"Label"
+MenuCaption/colors/font_color = Color(0.91, 0.79, 0.69, 1)
+MenuCaption/colors/font_outline_color = Color(0.08, 0.045, 0.05, 0.95)
+MenuCaption/constants/outline_size = 3
+MenuCaption/fonts/font = SubResource("KeyFont")
+MenuCaption/font_sizes/font_size = 13
+Button/fonts/font = SubResource("InterfaceFont")
+Button/font_sizes/font_size = 20
+Button/colors/font_color = Color(0.89, 0.82, 0.72, 1)
+Button/colors/font_focus_color = Color(1, 0.97, 0.86, 1)
+Button/colors/font_hover_color = Color(1, 0.97, 0.86, 1)
+Button/colors/font_hover_pressed_color = Color(1, 0.97, 0.86, 1)
+Button/colors/font_pressed_color = Color(1, 0.97, 0.86, 1)
+Button/styles/normal = SubResource("Idle")
+Button/styles/focus = SubResource("Selected")
+Button/styles/hover = SubResource("Hovered")
+Button/styles/hover_pressed = SubResource("Pressed")
+Button/styles/pressed = SubResource("Pressed")
+
+[node name="TitleMenu" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = SubResource("MenuTheme")
+script = ExtResource("Menu")
+
+[node name="Artwork" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("Artwork")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Ink" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = SubResource("InkShade")
+expand_mode = 1
+
+[node name="Poster" type="VBoxContainer" parent="."]
+layout_mode = 1
+anchor_left = 0.054
+anchor_right = 0.054
+anchor_bottom = 1.0
+offset_right = 458.0
+mouse_filter = 2
+theme_override_constants/separation = 0
+alignment = 1
+
+[node name="Chapter" type="HBoxContainer" parent="Poster"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Bar" type="ColorRect" parent="Poster/Chapter"]
+custom_minimum_size = Vector2(28, 3)
+layout_mode = 2
+size_flags_vertical = 4
+mouse_filter = 2
+color = Color(0.84, 0.23, 0.19, 1)
+
+[node name="ChapterName" type="Label" parent="Poster/Chapter"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.94, 0.70, 0.58, 1)
+theme_override_font_sizes/font_size = 15
+text = "末班車站　／　古堡血月　／　深海沉城"
+
+[node name="Version" type="Label" parent="Poster/Chapter"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+
+[node name="BrandTitle" type="Label" parent="Poster"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.935, 0.81, 1)
+theme_override_colors/font_shadow_color = Color(0.47, 0.065, 0.10, 1)
+theme_override_colors/font_outline_color = Color(0.21, 0.075, 0.08, 1)
+theme_override_constants/shadow_offset_x = 4
+theme_override_constants/shadow_offset_y = 5
+theme_override_constants/outline_size = 2
+theme_override_fonts/font = SubResource("Wordmark")
+theme_override_font_sizes/font_size = 84
+text = "許氏鬼屋"
+
+[node name="BrandEnglish" type="Label" parent="Poster"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.99, 0.75, 0.625, 1)
+theme_override_colors/font_shadow_color = Color(0.15, 0.055, 0.06, 1)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_fonts/font = SubResource("EnglishDisplay")
+theme_override_font_sizes/font_size = 31
+text = "Hsu’s House of the Dead"
+
+[node name="RuleSpace" type="MarginContainer" parent="Poster"]
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_constants/margin_top = 11
+theme_override_constants/margin_bottom = 8
+
+[node name="Rule" type="ColorRect" parent="Poster/RuleSpace"]
+custom_minimum_size = Vector2(180, 2)
+layout_mode = 2
+mouse_filter = 2
+color = Color(0.74, 0.24, 0.20, 1)
+
+[node name="GameSubtitle" type="Label" parent="Poster"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_font_sizes/font_size = 22
+text = "許氏鍵盤・跟鬼打字"
+
+[node name="EnglishSubtitle" type="Label" parent="Poster"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.80, 0.76, 0.67, 1)
+theme_override_font_sizes/font_size = 14
+text = "Hsu Keyboard — Typing with the Dead"
+
+[node name="OptionsSpace" type="Control" parent="Poster"]
+custom_minimum_size = Vector2(0, 19)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="MenuOptions" type="VBoxContainer" parent="Poster"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(458, 0)
+layout_mode = 2
+size_flags_horizontal = 0
+theme_override_constants/separation = 4
+
+[node name="StartGame" type="Button" parent="Poster/MenuOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 35)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "開始遊戲"
+alignment = 0
+
+[node name="English" parent="Poster/MenuOptions/StartGame" instance=ExtResource("MenuCaption")]
+text = "START"
+
+[node name="ContinueGame" type="Button" parent="Poster/MenuOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 35)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "接關　尚無紀錄"
+alignment = 0
+
+[node name="English" parent="Poster/MenuOptions/ContinueGame" instance=ExtResource("MenuCaption")]
+text = "CONTINUE"
+
+[node name="HordeMode" type="Button" parent="Poster/MenuOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 35)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "屍潮模式"
+alignment = 0
+
+[node name="English" parent="Poster/MenuOptions/HordeMode" instance=ExtResource("MenuCaption")]
+text = "HORDE"
+
+[node name="BossChallenge" type="Button" parent="Poster/MenuOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 35)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "直接挑戰 BOSS"
+alignment = 0
+
+[node name="English" parent="Poster/MenuOptions/BossChallenge" instance=ExtResource("MenuCaption")]
+text = "BOSS FIGHT"
+
+[node name="HowTo" type="Button" parent="Poster/MenuOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 35)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "操作說明"
+alignment = 0
+
+[node name="English" parent="Poster/MenuOptions/HowTo" instance=ExtResource("MenuCaption")]
+text = "CONTROLS"
+
+[node name="GalleryButton" type="Button" parent="Poster/MenuOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 35)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "設定集"
+alignment = 0
+
+[node name="English" parent="Poster/MenuOptions/GalleryButton" instance=ExtResource("MenuCaption")]
+text = "GALLERY"
+
+[node name="ExitGame" type="Button" parent="Poster/MenuOptions"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 35)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+text = "離開遊戲"
+alignment = 0
+
+[node name="English" parent="Poster/MenuOptions/ExitGame" instance=ExtResource("MenuCaption")]
+text = "QUIT"
+
+[node name="HintSpace" type="Control" parent="Poster"]
+custom_minimum_size = Vector2(0, 12)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="NavigationHint" type="Label" parent="Poster"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.85, 0.80, 0.71, 1)
+theme_override_font_sizes/font_size = 14
+text = "↑ ↓　選擇　　Enter　確認"
+
+[node name="HowToPanel" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Scrim" type="ColorRect" parent="HowToPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.025, 0.019, 0.029, 0.81)
+
+[node name="Center" type="CenterContainer" parent="HowToPanel"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="Sheet" type="PanelContainer" parent="HowToPanel/Center"]
+custom_minimum_size = Vector2(748, 0)
+layout_mode = 2
+theme_override_styles/panel = SubResource("Instructions")
+
+[node name="Content" type="VBoxContainer" parent="HowToPanel/Center/Sheet"]
+layout_mode = 2
+theme_override_constants/separation = 9
+
+[node name="GuideTitle" type="Label" parent="HowToPanel/Center/Sheet/Content"]
+layout_mode = 2
+theme_override_fonts/font = SubResource("Song")
+theme_override_font_sizes/font_size = 34
+text = "操作說明"
+
+[node name="Guide" type="Label" parent="HowToPanel/Center/Sheet/Content"]
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 16
+text = "切至英文輸入。用第一鍵選敵，照詞牌注音由左到右打，最後補聲調。例如 J 在字首可打ㄐ或ㄓ，輸入聲調時則是四聲。一般怪打完一字會後退；關底首領每打完一句扣一格血，超時保留已完成的字。終戰也打長文，四臂型態可自選兩段的順序。"
+
+[node name="KeyboardTitle" type="Label" parent="HowToPanel/Center/Sheet/Content"]
+text = "許氏鍵位與注音"
+theme_override_font_sizes/font_size = 21
+theme_override_colors/font_color = Color(0.99, 0.75, 0.53, 1)
+
+[node name="Keyboard" type="VBoxContainer" parent="HowToPanel/Center/Sheet/Content"]
+unique_name_in_owner = true
+theme_override_constants/separation = 3
+
+[node name="Tones" type="Label" parent="HowToPanel/Center/Sheet/Content"]
+unique_name_in_owner = true
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 16
+
+[node name="Example" type="Label" parent="HowToPanel/Center/Sheet/Content"]
+theme_override_font_sizes/font_size = 16
+text = "車　ㄔㄜ　V → G → 空白　　　票　ㄆㄧㄠˋ　P → E → W → J"
+
+[node name="Editing" type="Label" parent="HowToPanel/Center/Sheet/Content"]
+autowrap_mode = 3
+theme_override_font_sizes/font_size = 15
+text = "Backspace 退一鍵，Esc 暫停。到小關、首領與終戰變身時自動記錄；從首頁或敗北畫面接關，可在紀錄點滿體力重試。"
+
+[node name="Back" type="Button" parent="HowToPanel/Center/Sheet/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(138, 36)
+size_flags_horizontal = 0
+mouse_default_cursor_shape = 2
+text = "返回首頁"
+
+[node name="Gallery" parent="." instance=ExtResource("GalleryScene")]
+unique_name_in_owner = true
+visible = false
+
+[node name="BossPicker" type="CenterContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+
+[node name="Sheet" type="PanelContainer" parent="BossPicker"]
+theme_override_styles/panel = SubResource("Instructions")
+
+[node name="Content" type="VBoxContainer" parent="BossPicker/Sheet"]
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="BossPicker/Sheet/Content"]
+text = "選擇挑戰首領"
+theme_override_fonts/font = SubResource("Song")
+theme_override_font_sizes/font_size = 32
+
+[node name="Rules" type="Label" parent="BossPicker/Sheet/Content"]
+text = "選一位首領反覆挑戰。每輪保留體力，三格用盡時結算。"
+
+[node name="BossChoices" type="GridContainer" parent="BossPicker/Sheet/Content"]
+unique_name_in_owner = true
+columns = 3
+theme_override_constants/h_separation = 10
+theme_override_constants/v_separation = 8
+
+[node name="BossBack" type="Button" parent="BossPicker/Sheet/Content"]
+unique_name_in_owner = true
+text = "返回首頁　Esc"
+size_flags_horizontal = 0
+
+[node name="ConfirmNew" type="ConfirmationDialog" parent="."]
+unique_name_in_owner = true
+title = "開始新遊戲"
+dialog_text = "從候車月臺重新開始，會取代目前的接關紀錄。"
+ok_button_text = "重新開始"
+cancel_button_text = "保留紀錄"

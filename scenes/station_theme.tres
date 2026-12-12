@@ -1,0 +1,194 @@
+[gd_resource type="Theme" format=3]
+
+[sub_resource type="SystemFont" id="Text"]
+font_names = PackedStringArray("Microsoft JhengHei UI", "Noto Sans TC", "PingFang TC", "Noto Sans CJK TC")
+
+[sub_resource type="SystemFont" id="Heading"]
+font_names = PackedStringArray("Microsoft JhengHei UI", "Noto Sans TC", "PingFang TC", "Noto Sans CJK TC")
+font_weight = 700
+
+[sub_resource type="StyleBoxFlat" id="Action"]
+bg_color = Color(0.99, 0.71, 0.31, 1)
+content_margin_left = 15.0
+content_margin_right = 15.0
+content_margin_top = 9.0
+content_margin_bottom = 9.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="Hover"]
+bg_color = Color(1, 0.82, 0.51, 1)
+content_margin_left = 15.0
+content_margin_right = 15.0
+content_margin_top = 9.0
+content_margin_bottom = 9.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="StationPanel"]
+bg_color = Color(0.048, 0.059, 0.053, 0.97)
+border_color = Color(0.54, 0.43, 0.28, 1)
+border_width_left = 1
+content_margin_left = 11.0
+border_width_top = 1
+content_margin_top = 5.0
+border_width_right = 1
+content_margin_right = 11.0
+border_width_bottom = 2
+content_margin_bottom = 5.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="InputTray"]
+bg_color = Color(0.066, 0.065, 0.055, 0.97)
+border_color = Color(0.74, 0.56, 0.32, 1)
+border_width_left = 2
+content_margin_left = 13.0
+border_width_top = 2
+content_margin_top = 6.0
+border_width_right = 2
+content_margin_right = 13.0
+border_width_bottom = 3
+content_margin_bottom = 7.0
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_left = 5
+corner_radius_bottom_right = 5
+
+[sub_resource type="StyleBoxFlat" id="CharacterTile"]
+bg_color = Color(0.94, 0.83, 0.64, 0.97)
+border_color = Color(0.53, 0.38, 0.21, 1)
+border_width_left = 2
+content_margin_left = 4.0
+border_width_top = 1
+content_margin_top = 0.0
+border_width_right = 2
+content_margin_right = 4.0
+border_width_bottom = 3
+content_margin_bottom = 0.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="KeyPending"]
+bg_color = Color(0.21, 0.20, 0.18, 0.97)
+border_color = Color(0.48, 0.45, 0.38, 1)
+border_width_left = 1
+content_margin_left = 7.0
+border_width_top = 1
+content_margin_top = 1.0
+border_width_right = 1
+content_margin_right = 7.0
+border_width_bottom = 3
+content_margin_bottom = 2.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="KeyActive"]
+bg_color = Color(1, 0.70, 0.27, 0.97)
+border_color = Color(0.79, 0.44, 0.14, 1)
+border_width_left = 1
+content_margin_left = 7.0
+border_width_top = 1
+content_margin_top = 1.0
+border_width_right = 1
+content_margin_right = 7.0
+border_width_bottom = 3
+content_margin_bottom = 2.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="KeyDone"]
+bg_color = Color(0.16, 0.31, 0.26, 0.97)
+border_color = Color(0.46, 0.66, 0.53, 1)
+border_width_left = 1
+content_margin_left = 7.0
+border_width_top = 1
+content_margin_top = 1.0
+border_width_right = 1
+content_margin_right = 7.0
+border_width_bottom = 3
+content_margin_bottom = 2.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="WordPlate"]
+bg_color = Color(0.045, 0.135, 0.14, 0.97)
+border_color = Color(0.53, 0.69, 0.65, 1)
+border_width_left = 1
+content_margin_left = 9.0
+border_width_top = 1
+content_margin_top = 2.0
+border_width_right = 1
+content_margin_right = 11.0
+border_width_bottom = 2
+content_margin_bottom = 3.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[sub_resource type="StyleBoxFlat" id="LockedPlate"]
+bg_color = Color(0.26, 0.075, 0.052, 0.97)
+border_color = Color(1.0, 0.70, 0.29, 1)
+border_width_left = 2
+content_margin_left = 9.0
+border_width_top = 2
+content_margin_top = 2.0
+border_width_right = 2
+content_margin_right = 11.0
+border_width_bottom = 2
+content_margin_bottom = 3.0
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
+
+[resource]
+default_font = SubResource("Text")
+default_font_size = 16
+Label/colors/font_color = Color(0.93, 0.96, 0.92, 1)
+Heading/base_type = &"Label"
+Heading/fonts/font = SubResource("Heading")
+Heading/font_sizes/font_size = 22
+Muted/base_type = &"Label"
+Muted/colors/font_color = Color(0.70, 0.80, 0.79, 1)
+Amber/base_type = &"Label"
+Amber/colors/font_color = Color(1, 0.77, 0.42, 1)
+Amber/fonts/font = SubResource("Heading")
+Button/fonts/font = SubResource("Heading")
+Button/colors/font_color = Color(0.085, 0.115, 0.12, 1)
+Button/colors/font_hover_color = Color(0.085, 0.115, 0.12, 1)
+Button/colors/font_pressed_color = Color(0.085, 0.115, 0.12, 1)
+Button/styles/normal = SubResource("Action")
+Button/styles/hover = SubResource("Hover")
+Button/styles/pressed = SubResource("Hover")
+StationPanel/base_type = &"PanelContainer"
+StationPanel/styles/panel = SubResource("StationPanel")
+InputTray/base_type = &"PanelContainer"
+InputTray/styles/panel = SubResource("InputTray")
+CharacterTile/base_type = &"PanelContainer"
+CharacterTile/styles/panel = SubResource("CharacterTile")
+KeyPending/base_type = &"PanelContainer"
+KeyPending/styles/panel = SubResource("KeyPending")
+KeyActive/base_type = &"PanelContainer"
+KeyActive/styles/panel = SubResource("KeyActive")
+KeyDone/base_type = &"PanelContainer"
+KeyDone/styles/panel = SubResource("KeyDone")
+WordPlate/base_type = &"PanelContainer"
+WordPlate/styles/panel = SubResource("WordPlate")
+LockedPlate/base_type = &"PanelContainer"
+LockedPlate/styles/panel = SubResource("LockedPlate")

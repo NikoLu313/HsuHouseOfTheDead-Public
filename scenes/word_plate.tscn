@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[node name="WordPlate" type="PanelContainer"]
+theme_type_variation = &"WordPlate"
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="."]
+mouse_filter = 2
+theme_override_constants/separation = 7
+
+[node name="Key" type="Label" parent="Row"]
+unique_name_in_owner = true
+theme_type_variation = &"Amber"
+theme_override_font_sizes/font_size = 15
+
+[node name="Word" type="Label" parent="Row"]
+unique_name_in_owner = true
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 23
+
+[node name="Pointer" type="Polygon2D" parent="."]
+polygon = PackedVector2Array(-6, 0, 6, 0, 0, 6)
+color = Color(0.53, 0.69, 0.65, 1)

@@ -1,0 +1,567 @@
+extends Node
+
+const LevelGame := preload("res://scripts/level_game.gd")
+const Campaign := preload("res://scripts/campaign.gd")
+const Save := preload("res://scripts/campaign_save.gd")
+const WordPlate := preload("res://scenes/word_plate.tscn")
+const ENTRANCE_ART := {
+	"train": preload("res://assets/entrances/train.png"),
+	"carriage": preload("res://assets/entrances/carriage.png"),
+	"submarine": preload("res://assets/entrances/submarine.png"),
+}
+
+var game := LevelGame.new()
+var save_path := Save.PATH
+var horde_speed_path := "user://horde-speed-v1.json"
+var saved_point := {}
+var run_point := {}
+var practice := false
+var disk_error := false
+@onready var world = $Station
+@onready var audio = $Audio
+@onready var title_menu = %TitleMenu
+@onready var boss_duel = %BossDuel
+var plates := {}
+var stats_second := -1
+var last_state := ""
+var last_boss_phase := ""
+var feedback_seconds := 0.0
+var flash := 0.0
+var challenge_start_form := 0
+var starting_stage := LevelGame.PLATFORM_STAGE
+
+
+func _ready() -> void:
+	get_window().min_size = Vector2i(900, 550)
+	get_window().title = "%s | %s  v%s" % [
+		ProjectSettings.get_setting("application/config/name"),
+		title_menu.english_title(),
+		ProjectSettings.get_setting("application/config/version")
+	]
+	var args := OS.get_cmdline_user_args()
+	if "--test-continue" in args:
+		save_path = "user://practice-continue-v1.json"
+	saved_point = Save.read(save_path)
+	for id: String in Campaign.BOSSES:
+		game.boss_word_history[id] = Save.read_boss_words(Save.boss_words_path(save_path, id))
+	game.boss_words_shown.connect(_save_boss_words)
+	if FileAccess.file_exists(horde_speed_path):
+		var profile: Variant = JSON.parse_string(FileAccess.get_file_as_string(horde_speed_path))
+		if profile is Dictionary:
+			var speed: Variant = profile.get("keys_per_second")
+			if typeof(speed) in [TYPE_FLOAT, TYPE_INT] and speed >= 0.18 and speed <= 6.5:
+				game.remembered_horde_rate = speed
+	world.game = game
+	game.checkpoint_reached.connect(_save_point)
+	game.changed.connect(_refresh)
+	game.struck.connect(_on_strike)
+	game.hurt.connect(_on_hurt)
+	game.wrong.connect(_on_wrong_key)
+	title_menu.start_requested.connect(_start_level)
+	title_menu.continue_requested.connect(_continue_from_title)
+	title_menu.boss_requested.connect(_start_boss_challenge.bind(true))
+	title_menu.horde_requested.connect(_start_horde)
+	title_menu.exit_requested.connect(get_tree().quit)
+	%Action.pressed.connect(_act)
+	%ToTitle.pressed.connect(_return_to_title)
+	%Restart.pressed.connect(_retry_checkpoint)
+	%Pause.pressed.connect(game.pause)
+	get_window().focus_exited.connect(game.pause)
+	world.sync(0.0)
+	_refresh()
+	for arg in args:
+		match arg:
+			"--platform": _start_level(LevelGame.PLATFORM_STAGE, true)
+			"--claw-reading": _start_level(Campaign.stage_for_id("gate"), true, "爪痕")
+			"--last-train": _start_level(LevelGame.SIGNAL_STAGE, true)
+			"--ticket-hall": _start_level(LevelGame.MIDNIGHT_STAGE, true)
+			"--ticket-maw": _start_boss_challenge()
+			"--signal-chief": _start_boss_challenge(LevelGame.SIGNAL_STAGE)
+			"--midnight-master": _start_boss_challenge(LevelGame.MIDNIGHT_STAGE)
+			"--horde": _start_horde()
+			"--horde-gate": _start_horde(Campaign.stage_for_id("gate"))
+			"--horde-gate-fixed":
+				seed(317)
+				_start_horde(Campaign.stage_for_id("gate"))
+			"--boss-picker": title_menu.open_boss_picker()
+			"--gallery": title_menu.open_gallery()
+			"--guide": title_menu.open_guide()
+			_:
+				if arg.begins_with("--stage=") or arg.begins_with("--boss="):
+					var stage := Campaign.stage_for_id(arg.get_slice("=", 1))
+					if stage >= 0:
+						if arg.begins_with("--boss="):
+							_start_boss_challenge(stage)
+						else:
+							_start_level(stage, true)
+
+
+func _save_boss_words(id: String, words: Array) -> void:
+	if Save.write({"words": words}, Save.boss_words_path(save_path, id)) != OK:
+		push_warning("首領出題紀錄僅保存在本次遊戲。")
+
+
+func _save_point(point: Dictionary) -> void:
+	run_point = point
+	if not practice:
+		saved_point = point
+		disk_error = Save.write(point, save_path) != OK
+		if disk_error:
+			push_warning("本次紀錄點僅保存在這次執行。")
+
+
+func _point_name(point: Dictionary) -> String:
+	if point.is_empty():
+		return ""
+	var stage := Campaign.stage_for_id(point.stage)
+	var place: Dictionary = Campaign.STAGES[stage]
+	var label: String = place.code + "　" + place.name
+	if point.encounter == "boss":
+		var id: String = Campaign.forms(stage)[point.form]
+		label += "・" + Campaign.BOSSES[id].name
+	return label
+
+
+func _continue_from_title() -> void:
+	if saved_point.is_empty():
+		return
+	practice = false
+	starting_stage = Campaign.stage_for_id(saved_point.stage)
+	_reset_effects()
+	game.restore(saved_point)
+
+
+func _retry_checkpoint() -> void:
+	if game.boss_challenge_only or run_point.is_empty():
+		_replay()
+	else:
+		_reset_effects()
+		game.restore(run_point)
+
+
+func _act() -> void:
+	match game.state:
+		"victory": _replay()
+		"defeat": _retry_checkpoint()
+		"paused":
+			game.resume()
+
+
+func _start_level(stage: int = LevelGame.PLATFORM_STAGE, test_run: bool = false, opening_word: String = "") -> void:
+	practice = test_run
+	run_point = {}
+	starting_stage = stage
+	_reset_effects()
+	game.start(stage, opening_word)
+
+
+func _start_boss_challenge(stage: int = LevelGame.PLATFORM_STAGE, form: int = 0, repeat: bool = false) -> void:
+	challenge_start_form = form
+	practice = true
+	run_point = {}
+	_reset_effects()
+	game.start_boss_challenge(stage, form, repeat)
+
+
+func _start_horde(stage: int = -1) -> void:
+	practice = true
+	run_point = {}
+	_reset_effects()
+	game.start_horde(stage)
+
+
+func _replay() -> void:
+	if game.horde:
+		_start_horde()
+	elif game.boss_challenge_only:
+		_start_boss_challenge(game.stage_index, challenge_start_form, game.loop_boss)
+	else:
+		_start_level(starting_stage if practice else 0, practice)
+
+
+func _return_to_title() -> void:
+	_reset_effects()
+	game.return_to_title()
+
+
+func _reset_effects() -> void:
+	world.reset()
+	last_boss_phase = ""
+	feedback_seconds = 0.0
+	flash = 0.0
+	%Impact.color.a = 0.0
+
+
+func _process(delta: float) -> void:
+	if game.state == "ready":
+		return
+	game.advance(delta)
+	_update_entrance()
+	if game.state == "boss":
+		boss_duel.animate(game, delta)
+	if world.visible:
+		world.sync(delta)
+	if game.state in ["combat", "travel", "boss"]:
+		flash = move_toward(flash, 0.0, delta * 0.9)
+		if feedback_seconds > 0.0:
+			feedback_seconds -= delta
+			if feedback_seconds <= 0.0:
+				_normal_hint()
+	%Impact.color.a = flash
+	if game.state == "combat":
+		if game.horde and floori(game.combat_time) != stats_second:
+			_update_horde_stats()
+		_position_plates()
+
+
+func _update_horde_stats() -> void:
+	stats_second = floori(game.combat_time)
+	var speed := "量測中" if game.horde.completed_words == 0 else "%.1f 鍵/秒" % game.horde.measured_rate
+	%Speed.text = "手速 %s　｜　難度 %.1f 鍵/秒　｜　在場 %d　｜　近 10 秒進場 %d" % [
+		speed, game.horde.rate, game.enemies.size(), game.horde.recent_arrivals(game.combat_time)]
+	if game.combat_time < game.horde.burst_notice_until:
+		%Speed.text += "　增援來襲"
+
+
+func _update_entrance() -> void:
+	var traveling := game.state == "travel" or (game.state == "paused" and game.paused_from == "travel")
+	%ActEntrance.visible = traveling and not game.entrance.is_empty()
+	if %ActEntrance.visible:
+		var material: ShaderMaterial = %ActEntrance.material
+		material.set_shader_parameter("panel_art", ENTRANCE_ART[game.entrance])
+		material.set_shader_parameter("sliding", game.entrance == "train")
+		material.set_shader_parameter("round_hatch", game.entrance == "submarine")
+		material.set_shader_parameter("progress", game.travel_progress)
+
+
+func _refresh() -> void:
+	var at_title := game.state == "ready"
+	var active := game.state in ["travel", "combat", "boss"]
+	var boss_in_view := game.state == "boss" or (game.state == "paused" and game.paused_from == "boss")
+	var state_changed := last_state != game.state
+	world.visible = not at_title and (not boss_in_view or game.boss_phase == "intro")
+	boss_duel.visible = boss_in_view
+	if boss_in_view:
+		boss_duel.present(game)
+	if at_title and state_changed:
+		title_menu.open(_point_name(saved_point), disk_error)
+	elif not at_title:
+		title_menu.hide()
+	%Top.visible = active
+	%TopRight.visible = active
+	%HordeStats.visible = game.horde != null and active
+	if %HordeStats.visible:
+		_update_horde_stats()
+	if game.state == "travel":
+		world.sync(0.0)
+	%Transit.visible = game.state == "travel" and game.entrance.is_empty()
+	%Bottom.visible = (game.state == "combat" and not game.suggested_target().is_empty()) or (game.state == "boss" and game.boss_phase == "word")
+	%Overlay.visible = not active and not at_title
+	%Impact.visible = not at_title
+	%Markers.visible = game.state == "combat"
+	var place: Dictionary = Campaign.STAGES[game.stage_index]
+	%Stop.text = "%s　%s" % [place.code, place.name]
+	if game.horde:
+		%Stop.text = "屍潮　%s　擊退 %d" % [place.name, game.kills]
+	elif game.boss_challenge_only:
+		%Stop.text = "首領挑戰　第 %d 輪" % (game.kills + 1) if game.loop_boss else "首領挑戰"
+	elif not game.final_encounter:
+		%Stop.text += "　%d/%d" % [game.stage_kills, game.WAVE_SIZE]
+	%NextStop.text = "前往　%s" % game.encounter_name()
+	if game.state == "travel" and game.stage_index > starting_stage:
+		%NextStop.text = "%s已擊退　→　%s" % [game.STAGES[game.stage_index - 1].boss, game.encounter_name()]
+	if game.final_encounter and game.state == "travel":
+		%NextStop.text = "手燈照出校樣室的大門　／　無字印刷所"
+	_update_entrance()
+	%Shield.text = "%s%s" % ["◆".repeat(game.hp), "◇".repeat(3 - game.hp)]
+	%Score.text = "得分　%d" % game.score
+	if state_changed:
+		if last_state != "paused" and game.state in ["travel", "combat", "boss", "victory", "defeat"]:
+			if game.state == "victory" and game.final_encounter:
+				audio.cue("travel")
+			elif game.state == "travel" and game.stage_index >= 3:
+				audio.cue(place.id)
+			else:
+				audio.cue(game.state)
+		if game.state == "victory" and not practice:
+			saved_point = {}
+			run_point = {}
+			disk_error = Save.write({}, save_path) != OK
+		if game.state != "combat":
+			feedback_seconds = 0.0
+		if game.state in ["victory", "defeat"]:
+			flash = 0.0
+		last_state = game.state
+	if game.state == "boss" and last_boss_phase != game.boss_phase:
+		last_boss_phase = game.boss_phase
+		feedback_seconds = 0.0
+		if game.boss_phase == "hurt":
+			audio.cue("boss_hit")
+		elif game.boss_phase == "bite":
+			audio.cue("bite")
+		elif game.boss_phase == "intro" and game.final_encounter:
+			audio.cue("printshop")
+	if active:
+		if %Bottom.visible:
+			_refresh_target()
+		if feedback_seconds <= 0.0:
+			_normal_hint()
+	elif not at_title:
+		_show_card()
+		if state_changed:
+			%Action.grab_focus()
+	_update_plates()
+
+
+func _show_card() -> void:
+	%Restart.visible = game.state == "paused"
+	%Controls.visible = game.state == "paused"
+	%Controls.text = "切至英文輸入　·　Space 一聲　·　Backspace 退一鍵"
+	match game.state:
+		"paused":
+			%Kicker.text = %Stop.text
+			%Title.text = "已暫停"
+			%Intro.text = "按 Enter 繼續，鏡頭和敵人都會從原處接上。"
+			%Action.text = "繼續行動　Enter"
+		"victory":
+			%Kicker.text = "無字印刷所　／　終戰完成"
+			%Title.text = "拿到回程車票"
+			%Intro.text = "飛輪停了。出紙口吐出一張回程車票，遠方響起熟悉的進站鈴。\n擊退 %d 名　·　得分 %d　·　剩餘體力 %d" % [game.kills, game.score, game.hp]
+			%Action.text = "再玩一次　Enter"
+		"defeat":
+			%Kicker.text = Campaign.STAGES[game.stage_index].code + "　／　" + game.encounter_name()
+			%Title.text = "體力耗盡"
+			var tip := "下次試著先打最靠近的敵人。"
+			if last_boss_phase == "bite":
+				tip = "%s搶先出手。下次留意出題倒數。" % game.boss_name()
+			%Intro.text = "%s\n擊退 %d 名　·　得分 %d" % [tip, game.kills, game.score]
+			%Action.text = "從紀錄點接關　Enter"
+			%Intro.text += "\n接關　" + _point_name(run_point) + "　／　體力全滿"
+	if game.horde:
+		%Restart.text = "再開一場屍潮"
+		if game.state == "defeat":
+			var seconds := int(game.combat_time)
+			%Kicker.text = "屍潮　／　" + game.encounter_name()
+			%Intro.text = "撐過 %d 分 %02d 秒　·　擊退 %d 隻　·　得分 %d" % [floori(seconds / 60.0), seconds % 60, game.kills, game.score]
+			%Action.text = "再開一場屍潮　Enter"
+		_update_horde_stats()
+		%Intro.text += "\n" + %Speed.text.replace("　｜　在場", "\n在場")
+	elif game.boss_challenge_only:
+		%Restart.text = "重新挑戰"
+		if game.state != "paused":
+			var boss_name := game.boss_name()
+			%Kicker.text = "首領挑戰　／　" + boss_name
+			%Title.text = "擊退" + boss_name if game.state == "victory" else "挑戰失敗"
+			%Intro.text = "得分 %d　·　剩餘體力 %d" % [game.score, game.hp]
+			if game.loop_boss:
+				%Intro.text = "完成 %d 輪　·　得分 %d" % [game.kills, game.score]
+			%Action.text = "再戰" + boss_name + "　Enter"
+	else:
+		%Restart.text = "重試紀錄點"
+
+
+func _refresh_target() -> void:
+	var enemy := game.suggested_target()
+	if enemy.is_empty():
+		return
+	%Word.text = enemy.word[enemy.char_index]
+	%Reading.text = game.reading()
+	var sequence := game.keys()
+	var keycaps: HBoxContainer = %Keycaps
+	while keycaps.get_child_count() < sequence.size():
+		var cap := PanelContainer.new()
+		cap.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cap.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var label := Label.new()
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.theme_type_variation = &"Heading"
+		label.add_theme_font_size_override("font_size", 19)
+		cap.add_child(label)
+		keycaps.add_child(cap)
+
+	for i in keycaps.get_child_count():
+		var cap: PanelContainer = keycaps.get_child(i)
+		cap.visible = i < sequence.size()
+		if not cap.visible:
+			continue
+		var label: Label = cap.get_child(0)
+		var key := _key_name(sequence[i])
+		cap.custom_minimum_size = Vector2(73 if key == "Space" else 47, 33)
+		cap.size_flags_stretch_ratio = 1.4 if key == "Space" else 1.0
+		label.text = key
+		label.modulate = Color.WHITE
+		if i < game.typed.size():
+			cap.theme_type_variation = &"KeyDone"
+			label.text = key + " ✓"
+		elif i == game.typed.size():
+			cap.theme_type_variation = &"KeyActive"
+			label.modulate = Color("29231e")
+		else:
+			cap.theme_type_variation = &"KeyPending"
+
+
+func _key_name(key: String) -> String:
+	return "Space" if key == " " else key.to_upper()
+
+
+func _normal_hint() -> void:
+	%Hint.modulate = Color.WHITE
+	if game.state == "boss":
+		if game.boss_id == "four_arm":
+			%Hint.text = "首鍵選牌" if game.target_id < 0 else "已鎖定"
+		elif game.boss_id == "type_picker" and game.boss_phase == "word":
+			%Hint.text = "鉛字入框 %d/%d" % [game.boss_target.char_index, game.boss_target.word.length()]
+		else:
+			%Hint.text = "完成本句"
+	else:
+		%Hint.text = "首鍵選敵" if game.target_id < 0 else "已鎖定"
+
+
+func _on_strike(id: int, eliminated: bool) -> void:
+	if game.horde and eliminated and game.remembered_horde_rate > 0.0:
+		if Save.write({"keys_per_second": game.remembered_horde_rate}, horde_speed_path) != OK:
+			push_warning("屍潮手速只保留在本次執行。")
+	world.struck(id, eliminated)
+	audio.cue("clear" if eliminated else "hit")
+	%Hint.text = "擊退！" if eliminated else "命中・下一字"
+	%Hint.modulate = Color("#98e1ca")
+	feedback_seconds = 0.9
+
+
+func _on_wrong_key() -> void:
+	audio.cue("wrong")
+	%Hint.text = "按鍵不符"
+	%Hint.modulate = Color("#ffca91")
+	feedback_seconds = 1.1
+
+
+func _on_hurt() -> void:
+	if game.state == "boss":
+		return
+	world.hurt()
+	audio.cue("hurt")
+	flash = 0.32
+	%Hint.text = "受擊・體力 −1"
+	%Hint.modulate = Color("#ffab93")
+	feedback_seconds = 1.3
+
+
+func _update_plates() -> void:
+	var remaining := plates.keys()
+	for enemy in game.enemies:
+		if enemy.slot < 0:
+			continue
+		if not plates.has(enemy.id):
+			var plate := WordPlate.instantiate()
+			%Markers.add_child(plate)
+			plates[enemy.id] = plate
+		remaining.erase(enemy.id)
+		var plate: PanelContainer = plates[enemy.id]
+		var locked: bool = game.target_id == enemy.id
+		plate.get_node("%Word").text = enemy.word.substr(enemy.char_index)
+		var key_label := "鎖定" if locked else _key_name(game.keys_for_enemy(enemy)[0])
+		plate.get_node("%Key").text = "快攻 " + key_label if Campaign.WALKING_BOSSES.has(enemy.kind) else key_label
+		plate.theme_type_variation = &"LockedPlate" if locked else &"WordPlate"
+		plate.get_node("Pointer").color = Color("ffb34a") if locked else Color("87b0a6")
+		plate.modulate = Color.WHITE if locked or game.target_id == -1 else Color(0.78, 0.83, 0.84)
+		plate.reset_size()
+	for id in remaining:
+		var plate: Control = plates[id]
+		plates.erase(id)
+		plate.hide()
+		plate.queue_free()
+
+
+func _position_plates() -> void:
+	var area: Vector2 = %Hud.size
+	var occupied: Array[Rect2] = []
+	if %HordeStats.visible:
+		occupied.append(%HordeStats.get_rect().grow(4.0))
+	if game.horde:
+		for enemy in game.enemies:
+			if enemy.slot >= 0:
+				var face: Rect2 = world.face_rect(enemy.id, 0.0)
+				if face.has_area():
+					occupied.append(face.grow(4.0))
+	else:
+		var face: Rect2 = world.face_rect(int(game.nearest_enemy().get("id", -1)))
+		if face.has_area():
+			occupied.append(face.grow(4.0))
+	for enemy in game.enemies:
+		if enemy.slot < 0:
+			continue
+		var plate: Control = plates[enemy.id]
+		var head: Vector3 = world.marker_position(enemy.id)
+		plate.visible = world.marker_visible(enemy.id) and not world.camera.is_position_behind(head)
+		if not plate.visible:
+			continue
+		var pin: Vector2 = world.camera.unproject_position(head)
+		plate.position = _free_plate_position(pin, plate.size, area, occupied)
+		var tip := clampf(pin.x - plate.position.x, 7.0, plate.size.x - 7.0)
+		plate.get_node("Pointer").position = Vector2(roundf(tip), plate.size.y)
+		occupied.append(Rect2(plate.position, plate.size).grow(5.0))
+
+
+func _free_plate_position(pin: Vector2, extent: Vector2, area: Vector2, occupied: Array[Rect2]) -> Vector2:
+	var lower := Vector2(12, 57)
+	var upper := area - extent - Vector2(12, 101)
+	var preferred := (pin - Vector2(extent.x * 0.5, extent.y + 7)).round().clamp(lower, upper)
+	if not _plate_overlaps(Rect2(preferred, extent), occupied):
+		return preferred
+	# 最近的空位落在既有詞牌或怪物臉部的邊緣，同時避開左右與上下的遮擋。
+	var xs := [preferred.x]
+	var ys := [preferred.y]
+	for block in occupied:
+		xs.append(clampf(floorf(block.position.x - extent.x), lower.x, upper.x))
+		xs.append(clampf(ceilf(block.end.x), lower.x, upper.x))
+		ys.append(clampf(floorf(block.position.y - extent.y), lower.y, upper.y))
+		ys.append(clampf(ceilf(block.end.y), lower.y, upper.y))
+	var best := preferred
+	var best_cost := INF
+	for x: float in xs:
+		for y: float in ys:
+			var candidate := Vector2(x, y)
+			var cost := ((candidate - preferred) * Vector2(1.15, 1.0)).length_squared()
+			if cost < best_cost and not _plate_overlaps(Rect2(candidate, extent), occupied):
+				best = candidate
+				best_cost = cost
+	return best
+
+
+func _plate_overlaps(rect: Rect2, occupied: Array[Rect2]) -> bool:
+	for block in occupied:
+		if rect.intersects(block):
+			return true
+	return false
+
+
+func _input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
+		return
+	var key: int = event.physical_keycode if event.physical_keycode else event.keycode
+	if game.state == "ready":
+		if title_menu.handle_key(key):
+			get_viewport().set_input_as_handled()
+		return
+	if key in [KEY_ENTER, KEY_KP_ENTER] and game.state in ["paused", "victory", "defeat"]:
+		var focused := get_viewport().gui_get_focus_owner()
+		if focused == %ToTitle:
+			_return_to_title()
+		elif focused == %Restart:
+			_retry_checkpoint()
+		else:
+			_act()
+	elif key == KEY_ESCAPE and game.state in ["travel", "combat", "boss", "paused"]:
+		if game.state == "paused":
+			game.resume()
+		else:
+			game.pause()
+	elif game.state in ["combat", "boss"] and key == KEY_BACKSPACE:
+		game.backspace()
+	elif game.state in ["combat", "boss"] and (key == KEY_SPACE or key >= KEY_A and key <= KEY_Z):
+		game.press(String.chr(key).to_lower())
+	else:
+		return
+	get_viewport().set_input_as_handled()

@@ -1,0 +1,12 @@
+[gd_scene format=3]
+
+[node name="English" type="Label"]
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = -95.0
+offset_right = -15.0
+mouse_filter = 2
+theme_type_variation = &"MenuCaption"
+horizontal_alignment = 2
+vertical_alignment = 1

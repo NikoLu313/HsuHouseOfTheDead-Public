@@ -1,0 +1,269 @@
+extends RefCounted
+
+const Campaign := preload("res://scripts/campaign.gd")
+# 單獨出牌也能確定讀音。牌面的首鍵和手上的輸入都由 LevelGame 的許氏表產生。
+const CHARACTERS := [
+	{"車":"ㄔㄜ", "票":"ㄆㄧㄠˋ", "道":"ㄉㄠˋ", "燈":"ㄉㄥ", "門":"ㄇㄣˊ", "站":"ㄓㄢˋ", "剪":"ㄐㄧㄢˇ",
+	 "軌":"ㄍㄨㄟˇ", "煤":"ㄇㄟˊ", "鈴":"ㄌㄧㄥˊ", "鎖":"ㄙㄨㄛˇ", "鈕":"ㄋㄧㄡˇ", "臺":"ㄊㄞˊ", "箱":"ㄒㄧㄤ",
+	 "鐘":"ㄓㄨㄥ", "鉗":"ㄑㄧㄢˊ", "霧":"ㄨˋ", "頁":"ㄧㄝˋ", "盒":"ㄏㄜˊ", "刻":"ㄎㄜˋ", "班":"ㄅㄢ", "風":"ㄈㄥ",
+	 "閘":"ㄓㄚˊ", "柱":"ㄓㄨˋ", "椅":"ㄧˇ", "橋":"ㄑㄧㄠˊ", "傘":"ㄙㄢˇ", "牆":"ㄑㄧㄤˊ", "煙":"ㄧㄢ", "夜":"ㄧㄝˋ"},
+	{"寶":"ㄅㄠˇ", "狼":"ㄌㄤˊ", "月":"ㄩㄝˋ", "獵":"ㄌㄧㄝˋ", "弩":"ㄋㄨˇ", "銀":"ㄧㄣˊ", "盔":"ㄎㄨㄟ",
+	 "盾":"ㄉㄨㄣˋ", "塔":"ㄊㄚˇ", "鐘":"ㄓㄨㄥ", "劍":"ㄐㄧㄢˋ", "袍":"ㄆㄠˊ", "燭":"ㄓㄨˊ", "火":"ㄏㄨㄛˇ",
+	 "棺":"ㄍㄨㄢ", "宴":"ㄧㄢˋ", "蝠":"ㄈㄨˊ", "霜":"ㄕㄨㄤ", "牙":"ㄧㄚˊ", "墓":"ㄇㄨˋ", "弓":"ㄍㄨㄥ",
+	 "旗":"ㄑㄧˊ", "刺":"ㄘˋ", "絲":"ㄙ", "鏈":"ㄌㄧㄢˋ", "舞":"ㄨˇ", "刃":"ㄖㄣˋ", "甲":"ㄐㄧㄚˇ", "骨":"ㄍㄨˇ", "影":"ㄧㄥˇ"},
+	{"海":"ㄏㄞˇ", "潮":"ㄔㄠˊ", "港":"ㄍㄤˇ", "錨":"ㄇㄠˊ", "船":"ㄔㄨㄢˊ", "燈":"ㄉㄥ", "魚":"ㄩˊ",
+	 "網":"ㄨㄤˇ", "瓶":"ㄆㄧㄥˊ", "塔":"ㄊㄚˇ", "浮":"ㄈㄨˊ", "螺":"ㄌㄨㄛˊ", "囊":"ㄋㄤˊ", "礁":"ㄐㄧㄠ",
+	 "沙":"ㄕㄚ", "貝":"ㄅㄟˋ", "客":"ㄎㄜˋ", "鹽":"ㄧㄢˊ", "刺":"ㄘˋ", "索":"ㄙㄨㄛˇ", "霧":"ㄨˋ",
+	 "蟹":"ㄒㄧㄝˋ", "琴":"ㄑㄧㄣˊ", "笛":"ㄉㄧˊ", "浪":"ㄌㄤˋ", "岸":"ㄢˋ", "鉤":"ㄍㄡ", "槳":"ㄐㄧㄤˇ", "珠":"ㄓㄨ", "鰭":"ㄑㄧˊ"}
+]
+const OPENING_CROWD := 16
+const WorldLexicon := preload("res://scripts/world_lexicon.gd")
+const NORMAL_LIMIT := 24
+const BURST_SIZE := 3
+const QUEUE_LIMIT := NORMAL_LIMIT + BURST_SIZE
+const FRONT_SLOTS := 4
+const ELITE_SPEED := 1.18
+# Anchor coordinates are fractions of the projected floor width. Berths only
+# describe the background crowd. A front destination is chosen on promotion.
+const REAR_X := [0.080, 0.344, 0.205, 0.468, 0.147, 0.290]
+const PASSING_GAP := 0.10
+const LANDING_GAP := 0.175
+
+var bank: Dictionary
+var deck: Array
+var mob_pool: Array = []
+var mob_bag: Array = []
+var elite_bag: Array = []
+var next_spawn := 0.0
+var arrivals: Array[float] = []
+var clean_words := 0
+var clean_input := true
+var burst_left := 0
+var burst_notice_until := -1.0
+var next_burst_after := 12.0
+var completed_words := 0
+var rate := 0.85 # 有牌可打時，每秒完成的實體鍵數，含讀牌與修正的時間。
+var measured_rate := 0.0
+var has_history := false
+var active_seconds := 0.0
+var mean_keys := 3.5
+
+
+func _init(world: int, remembered_rate: float = 0.0) -> void:
+	has_history = remembered_rate > 0.0
+	if has_history:
+		measured_rate = remembered_rate
+		rate = 0.80 * remembered_rate
+	bank = CHARACTERS[world].duplicate()
+	for word: String in WorldLexicon.WORDS[world]:
+		var readings: PackedStringArray = WorldLexicon.WORDS[world][word].split(" ")
+		for index in word.length():
+			var glyph := word[index]
+			if not bank.has(glyph) and not WorldLexicon.CONTEXT_ONLY.contains(glyph):
+				bank[glyph] = readings[index]
+	deck = bank.keys()
+	deck.shuffle()
+	for place in Campaign.STAGES:
+		if place.world == world:
+			mob_pool.append_array(place.kinds)
+
+
+func kind(id: int) -> String:
+	if id % 10 == 0:
+		if elite_bag.is_empty():
+			elite_bag = Campaign.WALKING_BOSSES.keys()
+			elite_bag.shuffle()
+		return elite_bag.pop_back()
+	if mob_bag.is_empty():
+		mob_bag = mob_pool.duplicate()
+		mob_bag.shuffle()
+	return mob_bag.pop_back()
+
+
+func rear_berth(enemies: Array, side: int, id: int) -> int:
+	var occupied := {}
+	for enemy in enemies:
+		if enemy.slot < 0 and enemy.side == side:
+			occupied[enemy.berth] = true
+	var berth := floori((id - 1) / 2.0) % (REAR_X.size() * 2)
+	while occupied.has(berth):
+		berth = (berth + 1) % QUEUE_LIMIT
+	return berth
+
+
+static func waiting_x(enemy: Dictionary, now: float) -> float:
+	var age := now - float(enemy.entry_time)
+	var berth := int(enemy.berth)
+	var wing := float(REAR_X[berth % REAR_X.size()]) + 0.024 * (floori(berth / float(REAR_X.size())) % 2)
+	var side := int(enemy.side)
+	var arrival := 0.038 * (1.0 - smoothstep(0.0, 4.0, age))
+	# Keep heads inside the viewport when a wing reinforcement immediately lights up.
+	return clampf(0.5 + side * (0.5 - wing + arrival + 0.007 * sin(age * 0.66 + enemy.id)), 0.09, 0.91)
+
+
+static func route_x(enemy: Dictionary) -> float:
+	return lerpf(enemy.route_from, enemy.route_to, enemy.progress)
+
+
+static func interval_gap(a: float, b: float, c: float, d: float) -> float:
+	return maxf(minf(a, b) - maxf(c, d), minf(c, d) - maxf(a, b))
+
+
+static func clear_route(start: float, end: float, duration: float, other: Dictionary) -> bool:
+	var destination := float(other.route_to)
+	var current := route_x(other)
+	if absf(end - destination) < LANDING_GAP:
+		return false
+	if interval_gap(start, end, current, destination) >= PASSING_GAP:
+		return true
+	# Linear walkers can share a strip at different times. Their closest
+	# separation occurs now, when the first arrives, or at the endpoints.
+	var side := signf(end - destination)
+	if (start - current) * side < PASSING_GAP:
+		return false
+	var remaining := maxf(0.001, float(other.seconds_left))
+	var first := minf(duration, remaining)
+	return (lerpf(start, end, first / duration) - lerpf(current, destination, first / remaining)) * side >= PASSING_GAP
+
+
+func choose_landing(enemy: Dictionary, candidates: Array, enemies: Array, now: float) -> float:
+	var start := waiting_x(enemy, now)
+	var duration := arrival_budget(enemy, enemies)
+	var best := -1.0
+	var lowest_cost := INF
+	var front := enemies.filter(func(e: Dictionary) -> bool: return e.slot >= 0)
+	for end: float in candidates:
+		var span := absf(end - start)
+		if span > 0.26:
+			continue
+		# Prefer a short visible diagonal. A shorter clear route can still fill a gap.
+		var cost := absf(span - 0.115) + (0.015 if (end - start) * enemy.side > 0.0 else 0.0)
+		if cost >= lowest_cost:
+			continue
+		var clear := true
+		for other in front:
+			if not clear_route(start, end, duration, other):
+				clear = false
+				break
+		if clear and room_for_front(candidates, front, end):
+			best = end
+			lowest_cost = cost
+	return best
+
+
+static func room_for_front(candidates: Array, front: Array, end: float) -> bool:
+	# Check that the new endpoint leaves enough space for later arrivals.
+	# Candidates are ordered left-to-right, so the leftmost fit leaves the most room.
+	var count := front.size() + 1
+	var previous := -1.0
+	for x: float in candidates:
+		if count == FRONT_SLOTS:
+			return true
+		if absf(x - end) < LANDING_GAP or x - previous < LANDING_GAP:
+			continue
+		var free := true
+		for other in front:
+			if absf(x - other.route_to) < LANDING_GAP:
+				free = false
+				break
+		if free:
+			previous = x
+			count += 1
+	return count == FRONT_SLOTS
+
+
+func spawned(id: int, now: float, live_count: int) -> void:
+	arrivals.append(now)
+	recent_arrivals(now)
+	if burst_left > 0:
+		burst_left -= 1
+		if burst_left > 0:
+			next_spawn = now + 0.32
+			return
+	var target := OPENING_CROWD + mini(6, floori(rate * minf(now / 30.0, 1.0)))
+	if live_count < target:
+		next_spawn = now + clampf(0.24 / rate, 0.10, 0.24)
+		return
+	# 有紀錄時 rate 已打過八折，開局不再乘一次負載係數。
+	var load_fraction := lerpf(1.0 if has_history else 0.60, 0.84, clampf(now / 180.0, 0, 1))
+	var pair_time := 2.0 * mean_keys / (rate * load_fraction)
+	next_spawn = now + (0.62 if id % 2 == 1 else maxf(0.75, pair_time - 0.62))
+
+
+func slowed_during_word(entered: int) -> bool:
+	if active_seconds < 1.0:
+		return false
+	var observed := maxf(0.18, entered / active_seconds)
+	if observed >= rate * 0.70:
+		return false
+	rate = observed
+	return true
+
+
+func finished(keys: int, now: float) -> void:
+	completed_words += 1
+	var sample := clampf(keys / maxf(active_seconds, 0.1), 0.18, 6.5)
+	if clean_input and active_seconds >= 0.10 and sample >= maxf(rate, measured_rate) * 0.88:
+		clean_words += 1
+	else:
+		clean_words = 0
+	clean_input = true
+	if clean_words >= 6 and now >= next_burst_after:
+		clean_words = 0
+		burst_left = BURST_SIZE
+		next_spawn = minf(next_spawn, now + 0.24)
+		burst_notice_until = now + 2.0
+		next_burst_after = now + 24.0
+	if active_seconds >= 0.10:
+		measured_rate = lerpf(measured_rate, sample, 0.18) if measured_rate > 0.0 else sample
+	var blend := 0.38 if sample < rate else 0.16
+	rate = minf(rate + 0.12, lerpf(rate, sample, blend))
+	mean_keys = lerpf(mean_keys, keys, 0.18)
+	active_seconds = 0.0
+
+
+func break_streak() -> void:
+	clean_words = 0
+	clean_input = false
+	burst_left = 0
+	burst_notice_until = -1.0
+
+
+func recent_arrivals(now: float) -> int:
+	while not arrivals.is_empty() and arrivals[0] <= now - 10.0:
+		arrivals.pop_front()
+	return arrivals.size()
+
+
+func travel_seconds(elite: bool) -> float:
+	var normal := maxf(4.5, 1.7 + 7.4 / rate)
+	return normal / ELITE_SPEED if elite else normal
+
+
+func arrival_budget(enemy: Dictionary, enemies: Array) -> float:
+	var elite := Campaign.WALKING_BOSSES.has(enemy.kind)
+	var seconds := travel_seconds(elite)
+	if not elite:
+		for other in enemies:
+			if other.slot >= 0 and other.id != enemy.id:
+				seconds = maxf(seconds, float(other.seconds_left) + 0.25)
+	return seconds
+
+
+func reserve_time(enemies: Array, locked: int, entered: int) -> void:
+	# 先留出打完鎖定字的時間，再依出手順序累加每張牌的讀牌、按鍵與收音。
+	# 僅在換牌、鎖定或受傷時執行。兩次事件間，敵人照常往前走。
+	var visible := enemies.filter(func(e: Dictionary) -> bool: return e.slot >= 0)
+	visible.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if a.id == locked or b.id == locked:
+			return a.id == locked and b.id != locked
+		return a.seconds_left < b.seconds_left)
+	var budget := 0.55
+	for enemy in visible:
+		var remaining := int(enemy.key_count) - (entered if enemy.id == locked else 0)
+		# 起手速度與整字均速會有落差，每個剩餘鍵預留一成時間。
+		budget += 0.35 + 1.10 * remaining / rate
+		if locked < 0:
+			# 剛打完字時，下一隻至少留一次重新看牌和起手的機會。
+			budget = maxf(budget, 2.35)
+		enemy.seconds_left = maxf(enemy.seconds_left, budget)

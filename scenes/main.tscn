@@ -1,0 +1,262 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1"]
+[ext_resource type="Script" path="res://scripts/station_world.gd" id="2"]
+[ext_resource type="Script" path="res://scripts/station_audio.gd" id="3"]
+[ext_resource type="PackedScene" path="res://scenes/title_menu.tscn" id="4"]
+[ext_resource type="PackedScene" path="res://scenes/boss_duel.tscn" id="5"]
+
+[ext_resource type="Shader" path="res://assets/entrances/act_entrance.gdshader" id="6"]
+
+[sub_resource type="ShaderMaterial" id="ActEntranceMaterial"]
+shader = ExtResource("6")
+
+[sub_resource type="StyleBoxFlat" id="Briefing"]
+bg_color = Color(0.03, 0.066, 0.079, 0.965)
+border_width_top = 4
+border_color = Color(0.99, 0.7, 0.31, 1)
+content_margin_left = 25.0
+content_margin_right = 25.0
+content_margin_top = 20.0
+content_margin_bottom = 23.0
+
+[node name="HsuHouseOfTheDead" type="Node"]
+script = ExtResource("1")
+
+[node name="Station" type="Node3D" parent="."]
+script = ExtResource("2")
+
+[node name="Audio" type="Node" parent="."]
+script = ExtResource("3")
+
+[node name="Interface" type="CanvasLayer" parent="."]
+
+[node name="ActEntrance" type="ColorRect" parent="Interface"]
+unique_name_in_owner = true
+visible = false
+material = SubResource("ActEntranceMaterial")
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Hud" type="Control" parent="Interface"]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="BossDuel" parent="Interface/Hud" instance=ExtResource("5")]
+unique_name_in_owner = true
+
+[node name="Markers" type="Control" parent="Interface/Hud"]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+
+[node name="Top" type="PanelContainer" parent="Interface/Hud"]
+unique_name_in_owner = true
+offset_left = 16.0
+offset_top = 12.0
+theme_type_variation = &"StationPanel"
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="Interface/Hud/Top"]
+theme_override_constants/separation = 12
+
+[node name="Stop" type="Label" parent="Interface/Hud/Top/Row"]
+unique_name_in_owner = true
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 18
+
+[node name="Shield" type="Label" parent="Interface/Hud/Top/Row"]
+unique_name_in_owner = true
+theme_type_variation = &"Amber"
+tooltip_text = "剩餘體力"
+
+[node name="HordeStats" type="PanelContainer" parent="Interface/Hud"]
+unique_name_in_owner = true
+visible = false
+offset_left = 16.0
+offset_top = 57.0
+theme_type_variation = &"StationPanel"
+mouse_filter = 2
+
+[node name="Speed" type="Label" parent="Interface/Hud/HordeStats"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 15
+
+[node name="TopRight" type="HBoxContainer" parent="Interface/Hud"]
+unique_name_in_owner = true
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -254.0
+offset_top = 12.0
+offset_right = -16.0
+grow_horizontal = 0
+alignment = 2
+theme_override_constants/separation = 6
+
+[node name="ScorePanel" type="PanelContainer" parent="Interface/Hud/TopRight"]
+theme_type_variation = &"StationPanel"
+
+[node name="Score" type="Label" parent="Interface/Hud/TopRight/ScorePanel"]
+unique_name_in_owner = true
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 15
+
+[node name="Pause" type="Button" parent="Interface/Hud/TopRight"]
+unique_name_in_owner = true
+focus_mode = 0
+mouse_default_cursor_shape = 2
+text = "暫停  Esc"
+
+[node name="Transit" type="PanelContainer" parent="Interface/Hud"]
+unique_name_in_owner = true
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = -110.0
+offset_right = 110.0
+offset_top = -60.0
+offset_bottom = -16.0
+theme_type_variation = &"StationPanel"
+mouse_filter = 2
+
+[node name="NextStop" type="Label" parent="Interface/Hud/Transit"]
+unique_name_in_owner = true
+horizontal_alignment = 1
+theme_type_variation = &"Amber"
+
+[node name="Bottom" type="PanelContainer" parent="Interface/Hud"]
+unique_name_in_owner = true
+anchor_left = 0.5
+anchor_right = 0.5
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = -199.0
+offset_right = 199.0
+offset_top = -96.0
+offset_bottom = -12.0
+theme_type_variation = &"InputTray"
+mouse_filter = 2
+
+[node name="Row" type="HBoxContainer" parent="Interface/Hud/Bottom"]
+theme_override_constants/separation = 14
+
+[node name="Character" type="PanelContainer" parent="Interface/Hud/Bottom/Row"]
+custom_minimum_size = Vector2(58, 0)
+theme_type_variation = &"CharacterTile"
+mouse_filter = 2
+
+[node name="Word" type="Label" parent="Interface/Hud/Bottom/Row/Character"]
+unique_name_in_owner = true
+horizontal_alignment = 1
+vertical_alignment = 1
+theme_type_variation = &"Heading"
+theme_override_colors/font_color = Color(0.22, 0.075, 0.055, 1)
+theme_override_font_sizes/font_size = 35
+
+[node name="Sequence" type="VBoxContainer" parent="Interface/Hud/Bottom/Row"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+alignment = 1
+theme_override_constants/separation = 3
+
+[node name="Header" type="HBoxContainer" parent="Interface/Hud/Bottom/Row/Sequence"]
+theme_override_constants/separation = 8
+
+[node name="Legend" type="Label" parent="Interface/Hud/Bottom/Row/Sequence/Header"]
+theme_type_variation = &"Amber"
+theme_override_font_sizes/font_size = 16
+text = "許氏鍵位"
+
+[node name="Reading" type="Label" parent="Interface/Hud/Bottom/Row/Sequence/Header"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 15
+
+[node name="Hint" type="Label" parent="Interface/Hud/Bottom/Row/Sequence/Header"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+horizontal_alignment = 2
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 14
+
+[node name="Keycaps" type="HBoxContainer" parent="Interface/Hud/Bottom/Row/Sequence"]
+unique_name_in_owner = true
+theme_override_constants/separation = 6
+
+[node name="Impact" type="ColorRect" parent="Interface/Hud"]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0.83, 0.13, 0.075, 0.0)
+
+[node name="Overlay" type="ColorRect" parent="Interface/Hud"]
+unique_name_in_owner = true
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+color = Color(0.02, 0.04, 0.05, 0.23)
+
+[node name="Center" type="CenterContainer" parent="Interface/Hud/Overlay"]
+anchor_left = 0.045
+anchor_top = 0.0
+anchor_right = 0.045
+anchor_bottom = 1.0
+offset_right = 452.0
+
+[node name="Card" type="PanelContainer" parent="Interface/Hud/Overlay/Center"]
+custom_minimum_size = Vector2(452, 0)
+theme_override_styles/panel = SubResource("Briefing")
+
+[node name="Text" type="VBoxContainer" parent="Interface/Hud/Overlay/Center/Card"]
+theme_override_constants/separation = 9
+
+[node name="Kicker" type="Label" parent="Interface/Hud/Overlay/Center/Card/Text"]
+unique_name_in_owner = true
+theme_type_variation = &"Amber"
+
+[node name="Title" type="Label" parent="Interface/Hud/Overlay/Center/Card/Text"]
+unique_name_in_owner = true
+theme_type_variation = &"Heading"
+theme_override_font_sizes/font_size = 46
+
+[node name="Intro" type="Label" parent="Interface/Hud/Overlay/Center/Card/Text"]
+unique_name_in_owner = true
+autowrap_mode = 3
+theme_override_constants/line_spacing = 4
+
+[node name="Controls" type="Label" parent="Interface/Hud/Overlay/Center/Card/Text"]
+unique_name_in_owner = true
+theme_type_variation = &"Muted"
+theme_override_font_sizes/font_size = 14
+autowrap_mode = 3
+
+[node name="Actions" type="HBoxContainer" parent="Interface/Hud/Overlay/Center/Card/Text"]
+theme_override_constants/separation = 12
+
+[node name="Action" type="Button" parent="Interface/Hud/Overlay/Center/Card/Text/Actions"]
+unique_name_in_owner = true
+size_flags_horizontal = 0
+mouse_default_cursor_shape = 2
+text = "進入車站　Enter"
+
+[node name="Restart" type="Button" parent="Interface/Hud/Overlay/Center/Card/Text/Actions"]
+unique_name_in_owner = true
+visible = false
+mouse_default_cursor_shape = 2
+text = "重新進站"
+
+[node name="ToTitle" type="Button" parent="Interface/Hud/Overlay/Center/Card/Text/Actions"]
+unique_name_in_owner = true
+mouse_default_cursor_shape = 2
+text = "回主選單"
+
+[node name="TitleMenu" parent="Interface/Hud" instance=ExtResource("4")]
+unique_name_in_owner = true
