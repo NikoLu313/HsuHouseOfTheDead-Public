@@ -1,6 +1,7 @@
 extends RefCounted
 
 const Save := preload("res://scripts/campaign_save.gd")
+const Campaign := preload("res://scripts/campaign.gd")
 const Recorder := preload("res://scripts/horde_recorder.gd")
 const LIMIT := 30
 const SCHEMA := 1
@@ -170,7 +171,7 @@ static func _clean_record(item: Variant) -> Dictionary:
 	var row := {"time": stamp, "version": version, "reason": item.reason, "timeline": []}
 	if not _copy_numbers(item, row, COUNTS, true) or not _copy_numbers(item, row, MEASURES, false):
 		return {}
-	if row.stage >= 9 or item.timeline.size() > Recorder.MAX_WINDOWS or row.wrong_before > row.wrong:
+	if row.stage >= Campaign.FINAL_STAGE or item.timeline.size() > Recorder.MAX_WINDOWS or row.wrong_before > row.wrong:
 		return {}
 	for field in ["timeline_start", "wrong_waiting"]:
 		if item.has(field) and not _copy_numbers(item, row, [field], true):

@@ -123,6 +123,14 @@ grow_vertical = 2
 theme = SubResource("MenuTheme")
 script = ExtResource("Menu")
 
+[node name="Paper" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2
+color = Color(0.022, 0.014, 0.022, 1)
+
 [node name="Artwork" type="TextureRect" parent="."]
 layout_mode = 1
 anchors_preset = 15
@@ -168,10 +176,10 @@ mouse_filter = 2
 color = Color(0.84, 0.23, 0.19, 1)
 
 [node name="ChapterName" type="Label" parent="Poster/Chapter"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.94, 0.70, 0.58, 1)
 theme_override_font_sizes/font_size = 15
-text = "末班車站　／　古堡血月　／　深海沉城"
 
 [node name="Version" type="Label" parent="Poster/Chapter"]
 unique_name_in_owner = true
@@ -326,7 +334,7 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.85, 0.80, 0.71, 1)
 theme_override_font_sizes/font_size = 14
-text = "↑ ↓　選擇　　Enter　確認"
+text = "↑ ↓　選擇　　Enter　確認　　F11　全螢幕"
 
 [node name="HowToPanel" type="Control" parent="."]
 unique_name_in_owner = true
@@ -435,7 +443,7 @@ anchor_bottom = 0.948
 theme_override_styles/panel = SubResource("Instructions")
 
 [node name="Content" type="VBoxContainer" parent="HordePicker/Sheet"]
-theme_override_constants/separation = 12
+theme_override_constants/separation = 8
 
 [node name="Header" type="HBoxContainer" parent="HordePicker/Sheet/Content"]
 theme_override_constants/separation = 18
@@ -469,7 +477,7 @@ theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 10
 
 [node name="Hint" type="Label" parent="HordePicker/Sheet/Content"]
-text = "方向鍵　選關　　　Enter　開始　　　1 – 9　直接進入"
+text = "方向鍵　選關　　　Enter　開始　　　1–9、0、-、=　直接進入"
 horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.85, 0.77, 0.67, 1)
 theme_override_font_sizes/font_size = 16

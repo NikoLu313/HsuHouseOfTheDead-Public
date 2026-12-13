@@ -1,7 +1,7 @@
 extends RefCounted
 
-const WORLDS := ["末班車站", "古堡血月", "深海沉城", "無字印刷所"]
-const FINAL_STAGE := 9
+const WORLDS := ["末班車站", "古堡血月", "深海沉城", "紙城夜渡", "無字印刷所"]
+const FINAL_STAGE := 12
 const FINAL_FORMS := ["type_picker", "four_arm", "final_press"]
 
 # 舊版首領保留五格步行圖，可混入屍潮。臉部座標以 176px 高的單格為基準。
@@ -11,6 +11,30 @@ const WALKING_BOSSES := {
 }
 
 const MOBS := {
+	"paper_attendant": {"name": "紙紮侍從", "description": "侍從把名字寫在袖口裡。袖子一翻，就輪到你上船。", "face_px": Vector2i(100, 43), "sheet": preload("res://assets/actors/paper_attendant.png"),
+		"threat": preload("res://assets/actors/threat/paper_attendant.png")},
+	"lantern_fish": {"name": "魚燈鬼", "description": "魚尾撥動時，紙肚裡的火芯跟著呼吸。牠在石坪上游，從不碰水。", "face_px": Vector2i(134, 83), "sheet": preload("res://assets/actors/lantern_fish.png"),
+		"threat": preload("res://assets/actors/threat/lantern_fish.png")},
+	"straw_ghost": {"name": "蓑衣鬼", "description": "斗笠裡一直在下雨。蓑衣拖過乾燥的石板，留下一串水印。", "face_px": Vector2i(105, 66), "sheet": preload("res://assets/actors/straw_ghost.png"),
+		"threat": preload("res://assets/actors/threat/straw_ghost.png")},
+	"geta_boat": {"name": "木屐紙船", "description": "船艙裡一個人也沒有。岸邊卻響起兩隻木屐上岸的聲音。", "face_px": Vector2i(130, 115), "sheet": preload("res://assets/actors/geta_boat.png"),
+		"threat": preload("res://assets/actors/threat/geta_boat.png")},
+	"hopping_corpse": {"name": "跳屍", "description": "額頭的符紙隨著跳步掀起，兩手平伸，袖裡塞滿灰白的紙錢。", "face_px": Vector2i(92, 47), "sheet": preload("res://assets/actors/hopping_corpse.png"),
+		"threat": preload("res://assets/actors/threat/hopping_corpse.png")},
+	"string_doll": {"name": "吊線紙偶", "description": "一雙手腕先被吊起來，膝蓋才追上去。紅線的另一頭藏在屋脊後。", "face_px": Vector2i(98, 31), "sheet": preload("res://assets/actors/string_doll.png"),
+		"threat": preload("res://assets/actors/threat/string_doll.png")},
+	"bamboo_hound": {"name": "竹骨紙犬", "description": "竹篾紮成的細腿沿著水溝飛奔，尖耳一折就聽見紙張撕開的聲音。", "face_px": Vector2i(135, 79), "sheet": preload("res://assets/actors/bamboo_hound.png"),
+		"threat": preload("res://assets/actors/threat/bamboo_hound.png")},
+	"umbrella_granny": {"name": "收傘婆", "description": "她總朝著沒下雨的那一側撐傘。傘一收，底下就多了一個影子。", "face_px": Vector2i(130, 65), "sheet": preload("res://assets/actors/umbrella_granny.png"),
+		"threat": preload("res://assets/actors/threat/umbrella_granny.png")},
+	"red_sleeve": {"name": "垂袖紅偶", "description": "紙腳停住了，兩管紅袖還在往前走。袖口繡著一對反過來的喜字。", "face_px": Vector2i(96, 43), "sheet": preload("res://assets/actors/red_sleeve.png"),
+		"threat": preload("res://assets/actors/threat/red_sleeve.png")},
+	"ash_ghost": {"name": "香灰鬼", "description": "香腳熄滅，灰燼聚成兩肩。它循著磚縫，一步步走回香爐。", "face_px": Vector2i(110, 55), "sheet": preload("res://assets/actors/ash_ghost.png"),
+		"threat": preload("res://assets/actors/threat/ash_ghost.png")},
+	"drum_child": {"name": "空面鼓童", "description": "腰鼓上繃著一張沒有五官的臉。最後一聲鼓響，祠裡的轎子就動了。", "face_px": Vector2i(97, 45), "sheet": preload("res://assets/actors/drum_child.png"),
+		"threat": preload("res://assets/actors/threat/drum_child.png")},
+	"hollow_lion": {"name": "空心紙獅", "description": "紙獅探頭尋找舞獅的人。兩隻紙爪踏過門檻，獅頭底下空蕩蕩的。", "face_px": Vector2i(112, 99), "sheet": preload("res://assets/actors/hollow_lion.png"),
+		"threat": preload("res://assets/actors/threat/hollow_lion.png")},
 	"ticket_punch": {"name": "剪票員", "description": "鉗口剪出一排票孔，沿月臺追打逃票的人。", "face_px": Vector2i(96, 49), "sheet": preload("res://assets/actors/ticket_punch.png")},
 	"guard": {"name": "巡月臺警衛", "description": "提起警棍巡過月臺黃線，身形從詞牌後逼近。", "face_px": Vector2i(101, 45), "sheet": preload("res://assets/actors/guard.png")},
 	"porter": {"name": "拖箱搬運工", "description": "拖著沉箱橫越月臺，轉身時箱輪仍在打滑。", "face_px": Vector2i(42, 47), "sheet": preload("res://assets/actors/porter.png")},
@@ -99,10 +123,31 @@ const BOSSES := {
 	},
 	"lamp_keeper": {
 		"name": "萬眼守燈人", "intro": "順著燈光讀完海底航誌", "recoil": "眼燈閉合",
-		"finish": "手燈照出校樣室的大門", "attack_name": "眼燈直照", "timer": "熄燈",
+		"finish": "霧裡有船來接我。", "attack_name": "眼燈直照", "timer": "熄燈",
 		"description": "油衣底下閃著微光。手燈照亮最後一頁航誌，讀完才能讓船返航。",
 		"stance": preload("res://assets/boss/lamp_keeper.jpg"), "hit": preload("res://assets/boss/lamp_keeper_hurt.jpg"),
 		"attack": preload("res://assets/boss/lamp_keeper_attack.jpg")
+	},
+	"soul_lantern": {
+		"name": "引魂魚燈", "intro": "順著魚腹的燈火，讀完渡船上的留言", "recoil": "竹骨折斷",
+		"finish": "只剩這盞燈，還在等我。", "attack_name": "魚口合攏", "timer": "吞燈",
+		"description": "倒扣的船身露出一排竹骨。魚嘴每吸一口氣，水上就少一盞燈。",
+		"stance": preload("res://assets/boss/soul_lantern.jpg"), "hit": preload("res://assets/boss/soul_lantern.jpg"),
+		"attack": preload("res://assets/boss/soul_lantern.jpg")
+	},
+	"shadow_cutter": {
+		"name": "剪影匠", "intro": "讀完屏風上的四行字，找回自己的影子", "recoil": "紙縫透光",
+		"finish": "老匠剪走了我的影子。", "attack_name": "影手合攏", "timer": "裁影",
+		"description": "老匠坐在燈下，雙手一動也不動。屏風上的影子卻伸出五根手指。",
+		"stance": preload("res://assets/boss/shadow_cutter.jpg"), "hit": preload("res://assets/boss/shadow_cutter.jpg"),
+		"attack": preload("res://assets/boss/shadow_cutter.jpg")
+	},
+	"vermilion_palanquin": {
+		"name": "朱轎娘", "intro": "每讀完一句，花轎就落下一角", "recoil": "轎腳落地",
+		"finish": "轎裡沒有新娘，只有我的名字。", "attack_name": "轎簾撲面", "timer": "起轎",
+		"description": "四把轎槓沒有一個人抬。紅簾撩開，裡頭擱著一張反寫名字的紙。",
+		"stance": preload("res://assets/boss/vermilion_palanquin.jpg"), "hit": preload("res://assets/boss/vermilion_palanquin.jpg"),
+		"attack": preload("res://assets/boss/vermilion_palanquin.jpg")
 	},
 	"type_picker": {
 		"name": "揀字人", "intro": "「這個字，你還打得出來嗎？」", "recoil": "鉛字卡入印床",
@@ -226,7 +271,40 @@ const STAGES := [
 		"description": "塔燈在海溝裡熄滅，一盞手燈在腳邊睜開眼。"
 	},
 	{
-		"id": "printshop", "name": "無字印刷所", "code": "終戰", "world": 3, "stop": 9,
+		"id": "paper-ferry", "entrance": "ferry", "name": "紙燈渡口", "code": "4-1", "world": 3, "stop": 9,
+		"landings": [0.14, 0.215, 0.312, 0.4, 0.48, 0.54, 0.6, 0.688, 0.785, 0.86],
+		"approach_seconds": 19.5, "ground_edge": [0.56, 0.55, 0.54, 0.54, 0.54, 0.54, 0.54, 0.55, 0.56],
+		"plaza_marks": [Vector2(0.14, 0.068), Vector2(0.34, 0.052), Vector2(0.226, 0.024),
+			Vector2(0.428, 0.032), Vector2(0.094, 0.01), Vector2(0.287, 0.016)],
+		"group_size": 4, "group_interval": 3.2, "long_words": 6,
+		"kinds": ["paper_attendant","lantern_fish","straw_ghost","geta_boat"], "boss_id": "soul_lantern",
+		"boss": "引魂魚燈", "picture": preload("res://assets/worlds/paper-ferry.jpg"),
+		"description": "漆木船門打開，石坪上有一條游得比燈還快的魚影。"
+	},
+	{
+		"id": "paper-alley", "name": "紙紮巷", "code": "4-2", "world": 3, "stop": 10,
+		"landings": [0.14, 0.215, 0.312, 0.4, 0.48, 0.54, 0.6, 0.688, 0.785, 0.86],
+		"approach_seconds": 19.5, "ground_edge": [0.60, 0.56, 0.54, 0.54, 0.54, 0.54, 0.54, 0.55, 0.57],
+		"plaza_marks": [Vector2(0.18, 0.068), Vector2(0.34, 0.052), Vector2(0.226, 0.024),
+			Vector2(0.428, 0.032), Vector2(0.125, 0.01), Vector2(0.287, 0.016)],
+		"group_size": 4, "group_interval": 2.8, "long_words": 6,
+		"kinds": ["hopping_corpse","string_doll","bamboo_hound","umbrella_granny"], "boss_id": "shadow_cutter",
+		"boss": "剪影匠", "picture": preload("res://assets/worlds/paper-alley.jpg"),
+		"description": "紅布下站滿了未完工的紙人。巷子裡只有我的影子在回頭。"
+	},
+	{
+		"id": "paper-shrine", "name": "紅轎祠", "code": "4-3", "world": 3, "stop": 11,
+		"landings": [0.14, 0.215, 0.312, 0.4, 0.48, 0.54, 0.6, 0.688, 0.785, 0.86],
+		"approach_seconds": 19.5, "ground_edge": [0.58, 0.57, 0.57, 0.57, 0.57, 0.57, 0.57, 0.57, 0.58],
+		"plaza_marks": [Vector2(0.14, 0.068), Vector2(0.34, 0.052), Vector2(0.226, 0.024),
+			Vector2(0.428, 0.032), Vector2(0.094, 0.01), Vector2(0.287, 0.016)],
+		"group_size": 4, "group_interval": 2.5, "long_words": 7,
+		"kinds": ["red_sleeve","ash_ghost","drum_child","hollow_lion"], "boss_id": "vermilion_palanquin",
+		"boss": "朱轎娘", "picture": preload("res://assets/worlds/paper-shrine.jpg"),
+		"description": "鼓聲停在門外。香灰逆著風，沿著磚縫往祠裡走。"
+	},
+	{
+		"id": "printshop", "name": "無字印刷所", "code": "終戰", "world": 4, "stop": 12,
 		"boss_seconds_per_key": 0.66,
 		"kinds": [], "boss_id": "type_picker",
 		"boss": "末代鑄字師", "picture": preload("res://assets/worlds/printshop.jpg"),

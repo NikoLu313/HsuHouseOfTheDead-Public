@@ -57,6 +57,29 @@ func check_wharf(world, spawned: Dictionary, revealed: Dictionary, advanced: Dic
 	return true
 
 
+func check_paper(place: Dictionary, rear: Dictionary, revealed: Dictionary, advanced: Dictionary) -> bool:
+	# 三張畫各自取樣地線。記錄亮牌前後的同一隻怪，浮空怪亦以地面投影為準。
+	if place.ground_edge.size() < 9 or not rear.has_all(range(1, 11)) or not revealed.has_all(range(1, 11)):
+		push_error("%s: missing ground samples or promotion frames" % place.id)
+		return false
+	for id in range(1, 11):
+		var before: Vector3 = rear[id]
+		var card: Vector3 = revealed[id]
+		if before.distance_to(card) > 0.018 or card.z < 0.07 or card.z > 0.13:
+			push_error("%s #%d: wrong rear size or jump on promotion: %s -> %s" % [place.id, id, before, card])
+			return false
+		if id <= 4:
+			if not advanced.has(id):
+				push_error("%s #%d: missing first-wave approach" % [place.id, id])
+				return false
+			var walk: Vector3 = advanced[id]
+			print("%s #%d (art x, foot y, unit height): " % [place.id, id], before, " -> ", card, " -> ", walk)
+			if walk.y <= card.y + 0.01 or walk.z <= card.z * 1.05:
+				push_error("%s #%d: no visible approach" % [place.id, id])
+				return false
+	return true
+
+
 func run() -> void:
 	var main = Main.instantiate()
 	root.add_child(main)
@@ -68,6 +91,7 @@ func run() -> void:
 		var game = main.game
 		var place: Dictionary = Campaign.STAGES[stage]
 		var station: bool = place.world == 0
+		var paper: bool = place.world == 3
 		var seen := {}
 		var lit := {}
 		var spawned := {}
@@ -89,15 +113,19 @@ func run() -> void:
 				var u: float = 0.5 + (foot.x - view.x * 0.5) / (view.y * main.world.ART_ASPECT)
 				var ground_y: float = main.world._ground_edge_y(u)
 				max_above_px = maxf(max_above_px, (ground_y - foot.y / view.y) * 720.0)
-				# In the station compare the last unlit frame with the first lit one, including refills.
-				if station or (place.id == "wharf" and enemy.id <= 2):
+				# Compare the last unlit frame with the first lit one, including refills.
+				if station or paper or (place.id == "wharf" and enemy.id <= 2):
 					var head := cam.unproject_position(actor.to_global(Vector3.UP))
 					var sample := Vector3(u, foot.y / view.y, (foot.y - head.y) / view.y)
-					var key: int = enemy.id if station else enemy.side
+					var key: int = enemy.id if station or paper else enemy.side
 					if enemy.slot < 0:
-						if station or not seen.has(enemy.id):
+						if station or paper or not seen.has(enemy.id):
 							spawned[key] = sample
 					elif not lit.has(enemy.id):
+						var shadow := actor.get_node_or_null("ContactShadow") as MeshInstance3D
+						if paper and (shadow == null or not shadow.is_visible_in_tree()):
+							push_error("%s: missing contact shadow for %s" % [place.id, enemy.kind])
+							failed = true
 						if main.plates.has(enemy.id) and main.plates[enemy.id].is_visible_in_tree():
 							revealed[key] = sample
 					elif enemy.progress >= (0.40 if station else 0.25) and not advanced.has(key):
@@ -123,6 +151,8 @@ func run() -> void:
 				next_clear += 0.7
 		print("%s: %d seen, %d lit, max above ground %.2f px at 720p" % [place.id, seen.size(), lit.size(), max_above_px])
 		if station and not check_station(place, seen.keys(), spawned, revealed, advanced):
+			failed = true
+		if paper and not check_paper(place, spawned, revealed, advanced):
 			failed = true
 		if place.id == "wharf" and not check_wharf(main.world, spawned, revealed, advanced):
 			failed = true

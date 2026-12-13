@@ -15,9 +15,18 @@ func check(ok: bool, message: String) -> void:
 
 
 func play_article(game: Game, keys_seen: Dictionary) -> void:
+	# 3-3 起固定每鍵 0.80 秒。延長主線不能連帶放寬舊九關的倒數。
+	var seconds_per_key := lerpf(1.25, 0.8, float(mini(game.stage_index, 8)) / 8.0)
 	for line_index in Game.BOSS_MAX_HP:
 		var line: Array = game.passage[line_index]
 		var text := ""
+		var key_count := 0
+		for syllable in Game.ReadingRules.resolve(line[0], line[1]).split(" "):
+			var longest := 0
+			for option in syllable.split("/"):
+				longest = maxi(longest, game._keys_for_reading(option).size())
+			key_count += longest
+		check(is_equal_approx(game.boss_time_limit, 4.0 + seconds_per_key * key_count), "Wrong deadline: " + line[0])
 		if game.boss_id == "four_arm":
 			check(game.boss_cards.size() == 2, "Four-arm split")
 			check(game.keys_for_enemy(game.boss_cards[0])[0] != game.keys_for_enemy(game.boss_cards[1])[0], "Dual opening collision")
@@ -28,8 +37,7 @@ func play_article(game: Game, keys_seen: Dictionary) -> void:
 			for i in card.word.length():
 				for key in game.keys_for_enemy(card):
 					keys_seen[key] = true
-					var stage := mini(game.stage_index, Game.Campaign.FINAL_STAGE - 1)
-					game.advance(lerpf(1.25, 0.8, float(stage) / 8.0))
+					game.advance(seconds_per_key)
 					check(game.press(key), "Cannot type " + str(card.word))
 		check(text == line[0] and text.length() >= 5, "Missing passage line: " + text)
 		if game.boss_id == "final_press" and line_index == Game.BOSS_MAX_HP - 1:
@@ -41,7 +49,9 @@ func play_article(game: Game, keys_seen: Dictionary) -> void:
 func run() -> void:
 	seed(502)
 	var total := 0
-	var keys_by_world := [{}, {}, {}, {}]
+	var keys_by_world: Array[Dictionary] = []
+	for world in Game.Campaign.WORLDS.size():
+		keys_by_world.append({})
 	for stage in Game.STAGES.size():
 		for form in Game.Campaign.forms(stage).size():
 			var game := Game.new()

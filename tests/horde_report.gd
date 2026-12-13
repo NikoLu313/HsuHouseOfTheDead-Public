@@ -1,6 +1,7 @@
 extends SceneTree
 
 const Main := preload("res://scenes/main.tscn")
+const Campaign := preload("res://scripts/campaign.gd")
 var path := "user://report-test-%d-%d" % [OS.get_process_id(), Time.get_ticks_usec()]
 var failures := 0
 
@@ -105,7 +106,9 @@ func run() -> void:
 	m._act()
 	m._return_to_title()
 	check(m.history.entries.size() == 2, "Duplicate defeat or empty attempt")
-	m._start_horde(0)
+	m.title_menu.open_horde_picker()
+	key(KEY_EQUAL)
+	check(g.stage_index == Campaign.stage_for_id("paper-shrine"), "Paper shrine report shortcut")
 	play(m)
 	m._return_to_title()
 	m._start_level(6, true)
@@ -128,6 +131,10 @@ func run() -> void:
 	check(report._entries[0].get("decisions", []).size() == 1 and "升速受阻" in report._details.text, "Lost diagnostics on exit")
 	await create_timer(0.5).timeout
 	check_interval_details(report)
+	key(KEY_DOWN)
+	check("4-3" in report._heading.text and "紅轎祠" in report._heading.text, "Wrong paper city report")
+	check(report._art.texture == Campaign.STAGES[Campaign.stage_for_id("paper-shrine")].picture, "Wrong paper city report art")
+	check("與同關上次相比" not in report._comparison.text, "Cross-stage report comparison")
 	m.free()
 	for suffix in [".json", "-speed.json"]:
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(path + suffix))

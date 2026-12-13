@@ -3,6 +3,7 @@ render_mode unshaded;
 
 uniform sampler2D panel_art : source_color, filter_linear, repeat_disable;
 uniform bool sliding;
+uniform bool ferry;
 uniform bool round_hatch;
 uniform float progress : hint_range(0.0, 1.0);
 
@@ -85,5 +86,23 @@ void fragment() {
 	float frame = smoothstep(-0.002, 0.002, aperture(uv));
 	vec4 panel = mix(open_door(uv, opening), cabin, frame);
 	panel.a *= 1.0 - leave;
+	if (ferry) {
+		// 船門兩扇從中央分開。銅閂先退入右側扣環，門框最後退出視野。
+		vec2 p = UV;
+		p.x = (p.x - 0.5) * aspect / 1.6 + 0.5;
+		float gap = smoothstep(0.19, 0.86, progress) * 0.51;
+		float side = p.x < 0.5 ? -1.0 : 1.0;
+		p.x -= side * gap;
+		vec4 door = texture(panel_art, clamp(p, vec2(0.0), vec2(1.0)));
+		float pin = smoothstep(0.01, 0.18, progress);
+		vec2 bolt = p - vec2(0.5 + 0.077 * pin, 0.564);
+		if (abs(bolt.x) < 0.071 && abs(bolt.y) < 0.009) {
+			door.rgb = mix(vec3(0.16,0.085,0.04), vec3(0.86,0.66,0.33), 1.0 - smoothstep(0.0, 0.012, abs(bolt.y + 0.003)));
+		}
+		float grain = fract(sin(dot(floor(p * vec2(1450.0,900.0)),vec2(12.9898,78.233))) * 43758.5453);
+		door.rgb *= 0.9 + grain * 0.16 - 0.41 * length(UV - 0.5);
+		door.a *= step(0.0,(p.x - 0.5) * side) * (1.0 - leave);
+		panel = door;
+	}
 	COLOR = panel;
 }

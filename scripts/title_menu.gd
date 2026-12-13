@@ -8,8 +8,10 @@ signal exit_requested()
 
 const LevelGame := preload("res://scripts/level_game.gd")
 const HordeCard := preload("res://scenes/horde_card.tscn")
+const HORDE_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL]
 var has_checkpoint := false
 var last_horde_stage := 0
+@onready var _navigation_text: String = %NavigationHint.text
 
 
 func _ready() -> void:
@@ -19,6 +21,7 @@ func _ready() -> void:
 		caption.set_anchors_and_offsets_preset(Control.PRESET_RIGHT_WIDE)
 		caption.offset_left = -95.0
 		caption.offset_right = -15.0
+	%ChapterName.text = " ／ ".join(LevelGame.Campaign.WORLDS.slice(0, -1))
 	%Version.text = "v%s" % ProjectSettings.get_setting("application/config/version")
 	%StartGame.pressed.connect(_new_campaign)
 	%ConfirmNew.confirmed.connect(start_requested.emit)
@@ -41,9 +44,13 @@ func _ready() -> void:
 	for stage in LevelGame.Campaign.FINAL_STAGE:
 		var place: Dictionary = LevelGame.STAGES[stage]
 		var card: Button = HordeCard.instantiate()
+		# 900 × 550 視窗需同時容納四排縮圖和底部操作提示。
+		card.custom_minimum_size.y = 78
 		card.get_node("Preview").texture = place.picture
 		card.get_node("Caption").text = "%s　%s" % [place.code, place.name]
-		card.get_node("Key").text = str(stage + 1)
+		card.get_node("Key").visible = stage < HORDE_KEYS.size()
+		if stage < HORDE_KEYS.size():
+			card.get_node("Key").text = String.chr(HORDE_KEYS[stage])
 		card.accessibility_name = "%s %s" % [place.code, place.name]
 		card.pressed.connect(horde_requested.emit.bind(stage))
 		%HordeChoices.add_child(card)
@@ -53,6 +60,23 @@ func _ready() -> void:
 	%ExitGame.pressed.connect(exit_requested.emit)
 	%Back.pressed.connect(_close_book.bind(%HowToPanel, %HowTo))
 	_build_keyboard()
+	resized.connect(_fit_poster)
+	_fit_poster()
+
+
+func _fit_poster() -> void:
+	# 超寬時把站長留在右側，避免為了填滿寬度裁掉鐘面。
+	$Artwork.offset_left = maxf(0.0, size.x - size.y * 2.0)
+	# 字型行高依平台而異。先收標題與留白，七列中英按鈕、鍵盤提示保留原字級。
+	var room := clampf((size.y - 550.0) / 90.0, 0.0, 1.0)
+	%BrandTitle.add_theme_font_size_override("font_size", roundi(lerpf(62, 84, room)))
+	%BrandEnglish.add_theme_font_size_override("font_size", roundi(lerpf(24, 31, room)))
+	$Poster/RuleSpace.add_theme_constant_override("margin_top", roundi(lerpf(6, 11, room)))
+	$Poster/RuleSpace.add_theme_constant_override("margin_bottom", roundi(lerpf(4, 8, room)))
+	$Poster/OptionsSpace.custom_minimum_size.y = roundf(lerpf(8, 19, room))
+	%MenuOptions.add_theme_constant_override("separation", roundi(lerpf(2, 4, room)))
+	$Poster/HintSpace.custom_minimum_size.y = roundf(lerpf(7, 12, room))
+	$HowToPanel/Center/Sheet/Content.add_theme_constant_override("separation", roundi(lerpf(3, 9, room)))
 
 
 func _build_keyboard() -> void:
@@ -113,7 +137,7 @@ func open(point_name: String = "", disk_error: bool = false) -> void:
 	%ContinueGame.get_node("English").modulate.a = 1.0 if has_checkpoint else 0.45
 	%ContinueGame.text = "接關　" + point_name if has_checkpoint else "接關　尚無紀錄"
 	%ContinueGame.tooltip_text = "從紀錄點恢復滿體力。未完成段落的分數會重算。"
-	%NavigationHint.text = "存檔寫入失敗，本次仍可接關" if disk_error else "↑ ↓　選擇　　Enter　確認"
+	%NavigationHint.text = "存檔寫入失敗，本次仍可接關" if disk_error else _navigation_text
 	if has_checkpoint:
 		%ContinueGame.grab_focus()
 	else:
@@ -184,11 +208,11 @@ func _close_book(book: Control, button: Button) -> void:
 
 func handle_key(key: int) -> bool:
 	if %HordePicker.visible:
-		if key >= KEY_1 and key <= KEY_9:
-			%HordeChoices.get_child(key - KEY_1).pressed.emit()
-			return true
-		if key >= KEY_KP_1 and key <= KEY_KP_9:
-			%HordeChoices.get_child(key - KEY_KP_1).pressed.emit()
+		if key >= KEY_KP_0 and key <= KEY_KP_9:
+			key = KEY_0 + (key - KEY_KP_0)
+		var stage := HORDE_KEYS.find(key)
+		if stage >= 0 and stage < %HordeChoices.get_child_count():
+			%HordeChoices.get_child(stage).pressed.emit()
 			return true
 		return _picker_key(key, %HordeChoices, %HordeBack)
 	if %BossPicker.visible:

@@ -5,11 +5,15 @@ const Campaign := preload("res://scripts/campaign.gd")
 const Save := preload("res://scripts/campaign_save.gd")
 const HordeHistory := preload("res://scripts/horde_history.gd")
 const HISTORY_PATH := "user://horde-history-v1.json"
+const Scenery := preload("res://scripts/scenery_motion.gd")
 const WordPlate := preload("res://scenes/word_plate.tscn")
+const MIN_WINDOW := Vector2i(900, 550)
+const DESIGN_SIZE := Vector2(1160, 720)
 const ENTRANCE_ART := {
 	"train": preload("res://assets/entrances/train.png"),
 	"carriage": preload("res://assets/entrances/carriage.png"),
 	"submarine": preload("res://assets/entrances/submarine.png"),
+	"ferry": preload("res://assets/entrances/ferry.svg"),
 }
 
 var game := LevelGame.new()
@@ -28,7 +32,12 @@ var disk_error := false
 @onready var world = $Station
 @onready var audio = $Audio
 @onready var title_menu = %TitleMenu
+@onready var gallery = title_menu.get_node("%Gallery")
 @onready var boss_duel = %BossDuel
+@onready var loading = %StageLoading
+var _loading_gallery := false
+var _pending_cue := ""
+var _lost_focus := false
 var plates := {}
 var stats_second := -1
 var last_state := ""
@@ -37,16 +46,52 @@ var feedback_seconds := 0.0
 var flash := 0.0
 var challenge_start_form := 0
 var starting_stage := LevelGame.PLATFORM_STAGE
+var _window_mode := Window.MODE_WINDOWED
+
+
+func _fit_window() -> void:
+	# 小窗維持字級，由各頁收排版。大窗讓 HUD 與 3D 投影共用同一個邏輯座標系。
+	var window := get_window()
+	var ratio := Vector2(window.size) / DESIGN_SIZE
+	var factor := maxf(1.0, minf(ratio.x, ratio.y))
+	if not is_equal_approx(window.content_scale_factor, factor):
+		window.content_scale_factor = factor
+
+
+func _toggle_fullscreen() -> void:
+	var window := get_window()
+	if window.mode in [Window.MODE_FULLSCREEN, Window.MODE_EXCLUSIVE_FULLSCREEN]:
+		window.mode = _window_mode
+	else:
+		_window_mode = window.mode
+		window.mode = Window.MODE_FULLSCREEN
+
+
+func _set_motion(mode: int) -> void:
+	world.motion = mode
+	boss_duel.motion = mode
+	gallery.set_motion(mode)
 
 
 func _ready() -> void:
-	get_window().min_size = Vector2i(900, 550)
+	get_window().min_size = MIN_WINDOW
+	get_window().size_changed.connect(_fit_window)
+	_fit_window()
 	get_window().title = "%s | %s  v%s" % [
 		ProjectSettings.get_setting("application/config/name"),
 		title_menu.english_title(),
 		ProjectSettings.get_setting("application/config/version")
 	]
 	var args := OS.get_cmdline_user_args()
+	if "--static-scenery" in args:
+		world.motion = 0
+	elif "--reduced-motion" in args:
+		world.motion = 1
+	gallery.motion_requested.connect(_set_motion)
+	gallery.stage_selected.connect(_prepare_gallery)
+	loading.prepare_frame.connect(_draw_prepared_stage)
+	loading.finished.connect(_finish_loading)
+	_set_motion(world.motion)
 	_burst_demo = OS.is_debug_build() and "--horde-burst" in args
 	if _burst_demo:
 		history_path = "user://practice-burst-history-v1.json"
@@ -57,9 +102,19 @@ func _ready() -> void:
 	if "--test-continue" in args:
 		save_path = "user://practice-continue-v1.json"
 	saved_point = Save.read(save_path)
+	# 先準備首頁可直接進入的兩個場景。實際 GPU 首繪留到提示出現後。
+	Scenery.shader_for(LevelGame.PLATFORM_STAGE, true)
+	if not saved_point.is_empty():
+		Scenery.shader_for(Campaign.stage_for_id(saved_point.stage), true)
+	var story := Save.read_story_history(save_path)
+	game.route_history = story.routes
+	game.story_word_history = story.shown
+	game.story_completed = story.completed
 	for id: String in Campaign.BOSSES:
-		game.boss_word_history[id] = Save.read_boss_words(Save.boss_words_path(save_path, id))
-	game.boss_words_shown.connect(_save_boss_words)
+		var boss_records := Save.read_boss_history(Save.boss_words_path(save_path, id))
+		game.boss_word_history[id] = boss_records.words
+		game.boss_completed[id] = boss_records.completed
+	game.passage_history_changed.connect(_save_boss_words)
 	if FileAccess.file_exists(horde_speed_path):
 		var profile: Variant = JSON.parse_string(FileAccess.get_file_as_string(horde_speed_path))
 		if profile is Dictionary:
@@ -91,11 +146,15 @@ func _ready() -> void:
 	%ToTitle.pressed.connect(_return_to_title)
 	%Restart.pressed.connect(_retry_checkpoint)
 	%Pause.pressed.connect(game.pause)
-	get_window().focus_exited.connect(game.pause)
+	get_window().focus_exited.connect(_focus_exited)
 	world.sync(0.0)
 	_refresh()
 	for arg in args:
 		match arg:
+			"--paper-city":
+				# 打包的 Debug 有獨立使用者目錄。編輯器直達則只啟用練習。
+				if OS.is_debug_build():
+					_start_level(Campaign.stage_for_id("paper-ferry"), not ProjectSettings.get_setting("application/config/use_custom_user_dir", false))
 			"--platform": _start_level(LevelGame.PLATFORM_STAGE, true)
 			"--claw-reading": _start_level(Campaign.stage_for_id("gate"), true, "爪痕")
 			"--horde-burst":
@@ -121,7 +180,11 @@ func _ready() -> void:
 			"--gallery": title_menu.open_gallery()
 			"--guide": title_menu.open_guide()
 			_:
-				if arg.begins_with("--stage=") or arg.begins_with("--boss="):
+				if arg.begins_with("--horde="):
+					var stage := Campaign.stage_for_id(arg.get_slice("=", 1))
+					if stage >= 0 and stage < Campaign.FINAL_STAGE:
+						_start_horde(stage)
+				elif arg.begins_with("--stage=") or arg.begins_with("--boss="):
 					var stage := Campaign.stage_for_id(arg.get_slice("=", 1))
 					if stage >= 0:
 						if arg.begins_with("--boss="):
@@ -130,18 +193,29 @@ func _ready() -> void:
 							_start_level(stage, true)
 
 
-func _save_boss_words(id: String, words: Array) -> void:
-	if Save.write({"words": words}, Save.boss_words_path(save_path, id)) != OK:
+func _save_boss_words(id: String) -> void:
+	if not game.story_route.is_empty():
+		# 只更新閱讀紀錄，重試仍從進王當刻的分數與型態開始。
+		_save_point(run_point)
+		return
+	var records := {"words": game.boss_word_history.get(id, []), "completed": game.boss_completed.get(id, [])}
+	if Save.write(records, Save.boss_words_path(save_path, id)) != OK:
 		push_warning("首領出題紀錄僅保存在本次遊戲。")
+
+
+func _write_campaign(point: Dictionary) -> void:
+	var data := point.duplicate()
+	data.story_history = {"routes": game.route_history, "shown": game.story_word_history, "completed": game.story_completed}
+	disk_error = Save.write(data, save_path) != OK
+	if disk_error:
+		push_warning("本次紀錄點僅保存在這次執行。")
 
 
 func _save_point(point: Dictionary) -> void:
 	run_point = point
 	if not practice:
 		saved_point = point
-		disk_error = Save.write(point, save_path) != OK
-		if disk_error:
-			push_warning("本次紀錄點僅保存在這次執行。")
+		_write_campaign(point)
 
 
 func _point_name(point: Dictionary) -> String:
@@ -166,11 +240,14 @@ func _continue_from_title() -> void:
 
 
 func _retry_checkpoint() -> void:
-	if game.boss_challenge_only or run_point.is_empty():
+	if game.boss_challenge_only:
+		_reset_effects()
+		game.retry_boss_challenge()
+	elif run_point.is_empty():
 		_replay()
 	else:
 		_reset_effects()
-		game.restore(run_point)
+		game.restore(run_point, practice)
 
 
 func _act() -> void:
@@ -186,7 +263,7 @@ func _start_level(stage: int = LevelGame.PLATFORM_STAGE, test_run: bool = false,
 	run_point = {}
 	starting_stage = stage
 	_reset_effects()
-	game.start(stage, opening_word)
+	game.start(stage, opening_word, practice)
 
 
 func _start_boss_challenge(stage: int = LevelGame.PLATFORM_STAGE, form: int = 0, repeat: bool = false) -> void:
@@ -263,7 +340,57 @@ func _reset_effects() -> void:
 	%Impact.color.a = 0.0
 
 
+func _focus_exited() -> void:
+	if loading.busy:
+		_lost_focus = true
+	else:
+		game.pause()
+
+
+func _prepare_gallery(stage: int) -> void:
+	if is_processing() and loading.begin(stage, true):
+		_loading_gallery = true
+		gallery.set_process(false)
+		gallery.modulate.a = 0.0
+
+
+func _prepare_world() -> void:
+	var portrait := game.state == "boss" and not game.final_encounter
+	if not is_processing() or not loading.begin(game.stage_index, false, portrait):
+		return
+	# 屍潮與首領接關沒有一般進站動畫，也要先選對本景的材質。
+	world.sync(0.0)
+	world.hide()
+	%ActEntrance.hide()
+	if portrait:
+		boss_duel.animate(game, 0.0)
+
+
+func _draw_prepared_stage() -> void:
+	if _loading_gallery:
+		gallery.modulate.a = 1.0
+	else:
+		world.show()
+		_update_entrance()
+		if game.state == "boss":
+			boss_duel.animate(game, 0.0)
+
+
+func _finish_loading() -> void:
+	if _loading_gallery:
+		gallery.resume_preview()
+		_loading_gallery = false
+	if not _pending_cue.is_empty():
+		audio.cue(_pending_cue)
+		_pending_cue = ""
+	if _lost_focus and not get_window().has_focus():
+		game.pause()
+	_lost_focus = false
+
+
 func _process(delta: float) -> void:
+	if loading.hold_clock():
+		return
 	if game.state == "ready":
 		return
 	if game.horde and game.state == "combat":
@@ -272,11 +399,14 @@ func _process(delta: float) -> void:
 			_preview_pending = false
 			game.horde.begin_burst(game.combat_time)
 	game.advance(delta)
+	if loading.busy:
+		return
 	_update_entrance()
-	if game.state == "boss":
-		boss_duel.animate(game, delta)
 	if world.visible:
 		world.sync(delta)
+	if game.state == "boss":
+		boss_duel.scenery_time = world.scenery_time
+		boss_duel.animate(game, delta)
 	if game.state in ["combat", "travel", "boss"]:
 		flash = move_toward(flash, 0.0, delta * 0.9)
 		if feedback_seconds > 0.0:
@@ -309,6 +439,7 @@ func _update_entrance() -> void:
 		var material: ShaderMaterial = %ActEntrance.material
 		material.set_shader_parameter("panel_art", ENTRANCE_ART[game.entrance])
 		material.set_shader_parameter("sliding", game.entrance == "train")
+		material.set_shader_parameter("ferry", game.entrance == "ferry")
 		material.set_shader_parameter("round_hatch", game.entrance == "submarine")
 		material.set_shader_parameter("progress", game.travel_progress)
 
@@ -354,24 +485,32 @@ func _refresh() -> void:
 	if game.state == "travel" and game.stage_index > starting_stage:
 		%NextStop.text = "%s已擊退　→　%s" % [game.STAGES[game.stage_index - 1].boss, game.encounter_name()]
 	if game.final_encounter and game.state == "travel":
-		%NextStop.text = "手燈照出校樣室的大門　／　無字印刷所"
+		%NextStop.text = "轎門後面，是校樣室。　／　無字印刷所"
 	_update_entrance()
+	if state_changed and last_state != "paused" and world.visible and active:
+		_prepare_world()
 	%Shield.text = "%s%s" % ["◆".repeat(game.hp), "◇".repeat(3 - game.hp)]
 	%Score.text = "得分　%d" % game.score
 	if state_changed:
 		if game.state == "defeat":
 			_finish_horde("defeat")
 		if last_state != "paused" and game.state in ["travel", "combat", "boss", "victory", "defeat"]:
+			var cue: String = game.state
 			if game.state == "victory" and game.final_encounter:
-				audio.cue("travel")
+				cue = "travel"
 			elif game.state == "travel" and game.stage_index >= 3:
-				audio.cue(place.id)
+				cue = place.id
+			if loading.busy:
+				_pending_cue = cue
 			else:
-				audio.cue(game.state)
+				audio.cue(cue)
+			# 首領登場時只準備下一景的資源，不讓首次繪圖吃掉讀題時間。
+			if game.state == "boss" and not game.boss_challenge_only and not game.final_encounter:
+				Scenery.shader_for(game.stage_index + 1, true)
 		if game.state == "victory" and not practice:
 			saved_point = {}
 			run_point = {}
-			disk_error = Save.write({}, save_path) != OK
+			_write_campaign({})
 		if game.state != "combat":
 			feedback_seconds = 0.0
 		if game.state in ["victory", "defeat"]:
@@ -385,7 +524,10 @@ func _refresh() -> void:
 		elif game.boss_phase == "bite":
 			audio.cue("bite")
 		elif game.boss_phase == "intro" and game.final_encounter:
-			audio.cue("printshop")
+			if loading.busy:
+				_pending_cue = "printshop"
+			else:
+				audio.cue("printshop")
 	if active:
 		if %Bottom.visible:
 			_refresh_target()
@@ -408,6 +550,7 @@ func _show_card() -> void:
 			%Kicker.text = %Stop.text
 			%Title.text = "已暫停"
 			%Intro.text = "按 Enter 繼續，鏡頭和敵人都會從原處接上。"
+			%Controls.text = "F3 切換動景　·　目前為%s　·　Enter 繼續" % Scenery.MODES[world.motion]
 			%Action.text = "繼續行動　Enter"
 		"victory":
 			%Kicker.text = "無字印刷所　／　終戰完成"
@@ -555,9 +698,7 @@ func _update_plates() -> void:
 		plate.get_node("%Word").text = enemy.word.substr(enemy.char_index)
 		var key_label := "鎖定" if locked else game.initial_hint(enemy)
 		plate.get_node("%Key").text = "快攻 " + key_label if Campaign.WALKING_BOSSES.has(enemy.kind) else key_label
-		plate.theme_type_variation = &"LockedPlate" if locked else &"WordPlate"
-		plate.get_node("Pointer").color = Color("ffb34a") if locked else Color("87b0a6")
-		plate.modulate = Color.WHITE if locked or game.target_id == -1 else Color(0.78, 0.83, 0.84)
+		_plate_style(plate, enemy.id)
 		plate.reset_size()
 	for id in remaining:
 		var plate: Control = plates[id]
@@ -566,25 +707,37 @@ func _update_plates() -> void:
 		plate.queue_free()
 
 
+func _plate_style(plate: Control, id: int) -> void:
+	var warning: bool = world.attack_visible(id)
+	var locked := game.target_id == id
+	var style := &"WarningPlate" if warning else (&"LockedPlate" if locked else &"WordPlate")
+	if plate.theme_type_variation != style:
+		plate.theme_type_variation = style
+		plate.get_node("Pointer").color = Color("ff7850") if warning else (Color("ffb34a") if locked else Color("87b0a6"))
+	plate.modulate = Color.WHITE if warning or locked or game.target_id == -1 else Color(0.78, 0.83, 0.84)
+
+
 func _position_plates() -> void:
 	var area: Vector2 = %Hud.size
 	var occupied: Array[Rect2] = []
 	if %HordeStats.visible:
 		occupied.append(%HordeStats.get_rect().grow(4.0))
-	if game.horde:
+	# 紙城和屍潮的前排都保留讀圖空間，其餘場景優先避開能撲擊的那隻。
+	if game.horde or Campaign.STAGES[game.stage_index].id in world.PAPER_STAGES:
 		for enemy in game.enemies:
 			if enemy.slot >= 0:
 				var face: Rect2 = world.face_rect(enemy.id, 0.0)
 				if face.has_area():
 					occupied.append(face.grow(4.0))
 	else:
-		var face: Rect2 = world.face_rect(int(game.nearest_enemy().get("id", -1)))
+		var face: Rect2 = world.face_rect(int(game.attacking_enemy().get("id", -1)))
 		if face.has_area():
 			occupied.append(face.grow(4.0))
 	for enemy in game.enemies:
 		if enemy.slot < 0:
 			continue
 		var plate: Control = plates[enemy.id]
+		_plate_style(plate, enemy.id)
 		var head: Vector3 = world.marker_position(enemy.id)
 		plate.visible = world.marker_visible(enemy.id) and not world.camera.is_position_behind(head)
 		if not plate.visible:
@@ -630,6 +783,14 @@ func _plate_overlaps(rect: Rect2, occupied: Array[Rect2]) -> bool:
 
 
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and not event.get_modifiers_mask():
+		if event.keycode == KEY_F11 or event.physical_keycode == KEY_F11:
+			_toggle_fullscreen()
+			get_viewport().set_input_as_handled()
+			return
+	if loading.busy:
+		get_viewport().set_input_as_handled()
+		return
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
 	if event.ctrl_pressed or event.alt_pressed or event.meta_pressed:
@@ -637,6 +798,11 @@ func _input(event: InputEvent) -> void:
 	var key: int = event.physical_keycode if event.physical_keycode else event.keycode
 	if %HordeReport.visible:
 		%HordeReport.handle_key(key)
+		get_viewport().set_input_as_handled()
+		return
+	if key == KEY_F3 and game.state == "paused":
+		_set_motion(posmod(world.motion - 1, Scenery.MODES.size()))
+		_show_card()
 		get_viewport().set_input_as_handled()
 		return
 	if key == KEY_F2 and game.record_horde and (

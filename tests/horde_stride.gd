@@ -74,7 +74,7 @@ func run() -> void:
 		check(speeds.min() > 0 and speeds.max() < 1.28 * speeds.min(), "Uneven visible stride")
 		for i in range(1, heights.size()):
 			check(heights[i] > heights[i - 1], "Attacker stopped growing before reaching the player")
-		check(median_spread > root.size.y * 0.14, "Fronts still form a horizontal line")
+		check(median_spread > root.get_visible_rect().size.y * 0.14, "Fronts still form a horizontal line")
 	if capture:
 		var path := OS.get_temp_dir().path_join("hsu-stride-%s.png" % ProjectSettings.get_setting("application/config/version"))
 		check(sheet.save_png(path) == OK, "Could not save motion frames")

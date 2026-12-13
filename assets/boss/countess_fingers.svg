@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="300" viewBox="0 100 960 150">
+  <!-- Each colour is a joint chain on the 960 x 600 stance. The rings, palms,
+       thumbs behind the fingers and every gap stay on the base layer. -->
+  <rect x="0" y="100" width="960" height="150" fill="#000"/>
+  <g stroke-linejoin="round" stroke-width="2.2">
+    <g fill="#f00" stroke="#f00">
+      <path d="M191 124 L206 119 Q208 118 212 120 L231 126 L246 131 L248 132 L264 138 L264 141 L256 140 L254 143 L242 143 L231 139 L209 135 L198 140 L191 141 Z"/>
+      <path d="M760 139 L741 137 L737 139 L708 151 L704 153 L687 162 L688 166 L695 164 Q699 168 707 165 L726 156 L741 151 L759 154 Z"/>
+    </g>
+    <g fill="#0f0" stroke="#0f0" stroke-width="2.8">
+      <path d="M181 143 L185 142 L210 149 L216 157 L229 172 L234 185 L244 203 L242 205 L237 200 L230 200 L221 189 L216 179 L209 173 L201 161 L181 158 Z"/>
+      <path d="M774 156 L765 153 L758 157 L746 160 L730 184 L723 197 L714 218 L716 219 L723 212 L727 214 L736 201 L740 193 L751 179 L754 175 L774 166 Z"/>
+    </g>
+    <g fill="#00f" stroke="#00f">
+      <path d="M154 147 L170 154 L193 169 L202 196 L202 210 L205 228 L203 229 L200 222 L196 220 L191 214 L190 200 L181 180 L161 167 Z"/>
+      <path d="M790 158 L775 170 L764 180 L756 205 L756 218 L754 235 L757 235 L760 229 L764 228 L769 211 L777 188 L790 178 L797 168 Z"/>
+    </g>
+    <g fill="#fff" stroke="#fff">
+      <path d="M141 159 L153 163 L170 182 L176 202 L176 213 L177 227 L175 228 L173 222 L169 220 L165 204 L159 190 L145 178 Z"/>
+      <path d="M806 166 L796 181 L789 188 L784 209 L785 233 L787 233 L790 225 L794 221 L795 209 L801 193 L812 180 L816 170 Z"/>
+    </g>
+  </g>
+</svg>

@@ -6,7 +6,7 @@ signal hurt()
 signal wrong()
 signal reinforcement_arrived(side: int)
 signal checkpoint_reached(point: Dictionary)
-signal boss_words_shown(id: String, words: Array)
+signal passage_history_changed(id: String)
 
 # 許氏鍵位同《許氏鍵感》。一聲用空白，其他聲調鍵列在拼音鍵之後。
 const HSU := {
@@ -33,14 +33,24 @@ const ARRIVAL_TIME := 1.05
 const WALK_IN_TIME := 0.62
 const KNOCKBACK_SECONDS := 0.10 / 0.046 # 1-1 打完一字所爭取的時間。
 const ATTACK_HANDOFF_SECONDS := 1.6
+const KILL_HANDOFF_SECONDS := 2.5
+const LOCK_IDLE_SECONDS := 2.8
+const LOCK_RAMP_SECONDS := 8.0
+const LOCK_MAX_SPEED := 1.5
+const LOCK_ACCELERATION := (LOCK_MAX_SPEED - 1.0) / LOCK_RAMP_SECONDS
+const MAX_FOUR_PLUS := 2
 const FRONT_SLOTS := EndlessHorde.FRONT_SLOTS
 const WAVE_SIZE := 10
 const GROUP_STEP := 0.36
 
 const BOSS_MAX_HP := 4
+# PASSAGES 前六篇沿用固定編號，後三篇依故事線命名。存檔另加首領 ID，改首句仍能辨認。
+const PASSAGE_IDS := ["classic1", "classic2", "classic3", "classic4", "classic5", "classic6"] + CampaignLexicon.STORY_ROUTES
 const BOSS_INTRO_TIME := 1.55
 const BOSS_HURT_TIME := 0.72
 const BOSS_BITE_TIME := 0.90
+# 既有 1-1 到 3-3 的倒數曲線在海底燈塔到達下限，不隨後續章節延長。
+const BOSS_PACE_CAP := 8
 
 var state := "ready"
 var stage_index := PLATFORM_STAGE
@@ -90,6 +100,8 @@ var horde: EndlessHorde
 var record_horde := false
 var recorder: HordeRecorder
 var combat_time := 0.0
+var _last_progress_at := 0.0
+var _longest_prefix := 0
 var spawn_times: Array[float] = []
 var _word_deck: Array = []
 var _recent_words := {}
@@ -101,8 +113,15 @@ static var _reading_key_sets := {}
 var _horde_decks := {}
 var _opening_word := ""
 var _kinds: Array = []
+var _last_pair := {}
 
+var story_route := ""
+var route_history := []
+var story_word_history := {}
+var story_completed := {}
 var boss_word_history := {}
+var boss_completed := {}
+var passage_id := ""
 var passage_line := -1
 
 
@@ -114,8 +133,8 @@ func boss_name() -> String:
 	return Campaign.BOSSES[boss_id].name
 
 
-func start(first_stage: int = PLATFORM_STAGE, opening_word: String = "") -> void:
-	_reset_round("travel", first_stage)
+func start(first_stage: int = PLATFORM_STAGE, opening_word: String = "", practice: bool = false) -> void:
+	_reset_round("travel", first_stage, {}, practice)
 	if _word_deck.has(opening_word):
 		_opening_word = opening_word
 
@@ -130,32 +149,41 @@ func start_horde(stage: int, opening_word: String = "") -> void:
 
 
 func start_boss_challenge(stage: int = PLATFORM_STAGE, form: int = 0, repeat: bool = false) -> void:
-	_reset_round("boss", stage, {}, form, repeat)
+	_reset_round("challenge", stage, {"form": form}, true, repeat)
+
+
+func retry_boss_challenge() -> void:
+	_reset_round("challenge", stage_index, {"form": boss_form, "passage_id": passage_id}, true, loop_boss)
 
 
 func return_to_title() -> void:
 	_reset_round("ready", PLATFORM_STAGE)
 
 
-func restore(point: Dictionary) -> void:
-	_reset_round(point.encounter, Campaign.stage_for_id(point.stage), point)
+func restore(point: Dictionary, practice: bool = false) -> void:
+	_reset_round(point.encounter, Campaign.stage_for_id(point.stage), point, practice)
 
 
-func _reset_round(next_state: String, stage: int, point: Dictionary = {}, challenge_form: int = 0, repeat: bool = false) -> void:
+func _reset_round(next_state: String, stage: int, point: Dictionary = {}, practice: bool = false, repeat: bool = false) -> void:
 	loop_boss = repeat
-	passage = []
+	story_route = ""
+	if not practice and next_state in ["travel", "boss"]:
+		story_route = _select_route(point, stage)
 	hp = 3
 	kills = point.get("kills", 0)
 	score = point.get("score", 0)
 	paused_from = ""
-	boss_challenge_only = next_state == "boss" and point.is_empty()
-	_enter_stage(stage, next_state, point.get("form", challenge_form))
+	boss_challenge_only = next_state == "challenge"
+	_enter_stage(stage, "boss" if boss_challenge_only else next_state, point.get("form", 0), point.get("passage_id"))
 	changed.emit()
 
 
-func _enter_stage(stage: int, next_state: String, form: int = 0) -> void:
+func _enter_stage(stage: int, next_state: String, form: int = 0, saved_passage: Variant = null) -> void:
 	state = next_state
 	stage_index = stage
+	passage_id = ""
+	passage = []
+	passage_line = -1
 	horde = EndlessHorde.new(STAGES[stage].world, remembered_horde_rate) if next_state == "horde" else null
 	recorder = null
 	if horde:
@@ -173,6 +201,8 @@ func _enter_stage(stage: int, next_state: String, form: int = 0) -> void:
 	second_card_delay = 0.0
 	travel_progress = 0.0
 	combat_time = 0.0
+	_last_progress_at = 0.0
+	_longest_prefix = 0
 	next_id = 1
 	enemies.clear()
 	target_id = -1
@@ -203,17 +233,34 @@ func _enter_stage(stage: int, next_state: String, form: int = 0) -> void:
 		for word in _recent_words[stage]:
 			_word_deck.erase(word)
 			_word_deck.append(word)
-		_kinds = STAGES[stage].kinds.duplicate()
-		_kinds.shuffle()
+		_kinds = _wave_cast(place)
 	elif state == "horde":
 		state = "combat"
 		travel_progress = 1.0
 		_spawn_enemy()
 	elif state == "boss":
 		travel_progress = 1.0
-		_start_boss()
+		_start_boss(saved_passage)
 	if state == "travel":
 		_checkpoint()
+
+
+func _wave_cast(place: Dictionary) -> Array:
+	var cast: Array = place.kinds.duplicate()
+	cast.shuffle()
+	if cast.size() != 4:
+		return cast
+	# 第二批輪轉一格，讓每一種都走過兩側。尾批優先補上局只出現兩次的怪。
+	var pair: Array = []
+	for kind in cast:
+		if kind not in _last_pair.get(place.id, []):
+			pair.append(kind)
+	pair.shuffle()
+	if pair[0] == cast[0]:
+		pair.reverse()
+	pair.resize(2)
+	_last_pair[place.id] = pair
+	return cast + cast.slice(1) + [cast[0]] + pair
 
 
 func _wave_bank() -> Dictionary:
@@ -230,8 +277,12 @@ func _wave_bank() -> Dictionary:
 
 func _checkpoint() -> void:
 	if not boss_challenge_only:
-		checkpoint_reached.emit({"version": 1, "stage": STAGES[stage_index].id, "encounter": state,
-			"form": boss_form, "score": score, "kills": kills})
+		var point := {"version": 1, "stage": STAGES[stage_index].id, "encounter": state,
+			"form": boss_form, "score": score, "kills": kills, "story_route": story_route}
+		if state == "boss":
+			point.boss_id = boss_id
+			point.passage_id = passage_id
+		checkpoint_reached.emit(point)
 
 
 func _spawn_enemy() -> void:
@@ -365,12 +416,20 @@ func _next_wave_word(used_keys: Dictionary, id: int) -> String:
 	var deck := horde.deck if horde else _word_deck
 	var long_count: int = STAGES[stage_index].long_words
 	var want_long := (id * long_count) % WAVE_SIZE < long_count
+	# 三字仍算長詞。限制的是場上整張牌，打剩一字也要等退場才空出名額。
+	var four_plus := 0
+	if not horde and want_long:
+		for enemy in enemies:
+			if enemy.slot >= 0 and enemy.word.length() >= 4:
+				four_plus += 1
 	var practice_turn := int(_practice.count) >= 2 and int(_practice.count) % 2 == 0
 	var best := ""
 	var best_score := -INF
 	var repeat_window := bank.size() - 1 if horde else floori(bank.size() * 0.65)
 	var fallback := ""
 	for word: String in deck:
+		if not horde and word.length() >= 4 and (not want_long or four_plus >= MAX_FOUR_PLUS):
+			continue
 		var reserved := false
 		for key in _initials(bank[word]):
 			if used_keys.has(key):
@@ -401,8 +460,40 @@ func _next_spawn_time() -> float:
 	return spawn_times[next_id - 1] if next_id <= WAVE_SIZE else INF
 
 
+# 以原速走一秒為距離單位。停手後速度線性增加再封頂，積分求多走的距離，
+# 讓一個長影格跨過起步或封頂時，與逐幀前進走到同一處。
+static func _idle_extra_walk(age: float) -> float:
+	var elapsed := maxf(0.0, age - LOCK_IDLE_SECONDS)
+	var ramp := minf(elapsed, LOCK_RAMP_SECONDS)
+	return LOCK_ACCELERATION * ramp * (elapsed - 0.5 * ramp)
+
+
 func seconds_left(enemy: Dictionary) -> float:
-	return float(enemy.seconds_left) if horde else (1.0 - float(enemy.progress)) * approach_seconds
+	if horde:
+		return float(enemy.seconds_left)
+	var distance := (1.0 - float(enemy.progress)) * approach_seconds
+	if target_id <= 0 or enemy.id != target_id or distance <= KILL_HANDOFF_SECONDS:
+		return distance
+	# 預估繼續停手時的抵達時間。反解上面的路程，最後 2.5 秒保留原速及撲擊預告。
+	var age := combat_time - _last_progress_at
+	var remaining := distance - KILL_HANDOFF_SECONDS
+	var after_grace := age + _idle_extra_walk(age) + remaining - LOCK_IDLE_SECONDS
+	if after_grace <= 0.0:
+		return distance
+	var ramp_distance := 0.5 * (1.0 + LOCK_MAX_SPEED) * LOCK_RAMP_SECONDS
+	var elapsed: float
+	if after_grace >= ramp_distance:
+		elapsed = LOCK_RAMP_SECONDS + (after_grace - ramp_distance) / LOCK_MAX_SPEED
+	else:
+		elapsed = (sqrt(1.0 + 2.0 * LOCK_ACCELERATION * after_grace) - 1.0) / LOCK_ACCELERATION
+	return LOCK_IDLE_SECONDS + elapsed - age + KILL_HANDOFF_SECONDS
+
+
+# 判傷、撲擊動作與危險提示共用同一隻怪。按鍵選敵仍按各牌的首鍵找。
+func attacking_enemy() -> Dictionary:
+	if not horde and target_id > 0:
+		return target()
+	return nearest_enemy()
 
 
 func advance(delta: float) -> void:
@@ -435,11 +526,17 @@ func advance(delta: float) -> void:
 			var until_ready: float = enemy.entry_time + WALK_IN_TIME - combat_time
 			if enemy.slot < 0 and until_ready > 0.00001:
 				step = minf(step, until_ready)
-		var front := nearest_enemy()
+		var front := attacking_enemy()
+		var extra_walk := 0.0
 		if not front.is_empty():
-			step = minf(step, maxf(0, seconds_left(front)))
+			var contact := seconds_left(front)
+			step = minf(step, maxf(0, contact))
 			if horde:
 				horde.active_seconds += step
+			elif target_id > 0 and contact > KILL_HANDOFF_SECONDS:
+				var age := combat_time - _last_progress_at
+				var accelerating := minf(step, contact - KILL_HANDOFF_SECONDS)
+				extra_walk = _idle_extra_walk(age + accelerating) - _idle_extra_walk(age)
 		combat_time += step
 		if horde:
 			horde.clock = combat_time
@@ -453,15 +550,19 @@ func advance(delta: float) -> void:
 					var remaining: float = enemy.seconds_left
 					enemy.seconds_left = maxf(0.0, remaining - step)
 					enemy.progress = lerpf(enemy.progress, 1.0, minf(1.0, step / maxf(remaining, 0.000001)))
+				elif is_same(enemy, front):
+					enemy.progress = minf(1.0, enemy.progress + (step + extra_walk) / approach_seconds)
 				else:
-					var limit := 1.0 if is_same(enemy, front) else 1.0 - ATTACK_HANDOFF_SECONDS / approach_seconds
+					# 鎖定瞬間已過警戒線的怪先停住，等擊殺才一次補足接手時間。
+					var reserve := KILL_HANDOFF_SECONDS if target_id > 0 else ATTACK_HANDOFF_SECONDS
+					var limit := maxf(enemy.progress, 1.0 - reserve / approach_seconds)
 					enemy.progress = minf(limit, enemy.progress + step / approach_seconds)
 		var spawned := combat_time + 0.00001 >= spawn_at
 		if spawned:
 			_spawn_enemy()
 		if _fill_front() or spawned:
 			changed.emit()
-		if front.is_empty() or (float(front.seconds_left) > 0.00001 if horde else front.progress < 0.99999):
+		if front.is_empty() or (float(front.seconds_left) > 0.00001 if horde else seconds_left(front) > 0.000001):
 			continue
 
 		hp -= 1
@@ -482,6 +583,8 @@ func advance(delta: float) -> void:
 					# reserved destination when starting the next approach segment.
 					other.route_from = (horde.route_x(other) - pushed * other.route_to) / (1.0 - pushed)
 				other.progress = pushed
+				if not horde:
+					other.erase("close_pressure")
 			if horde:
 				horde.take_hit(combat_time)
 				for enemy in enemies:
@@ -498,7 +601,7 @@ func intro_duration() -> float:
 	return 2.65 if final_encounter else BOSS_INTRO_TIME
 
 
-func _start_boss() -> void:
+func _start_boss(saved_passage: Variant = null) -> void:
 	state = "boss"
 	boss_phase = "intro"
 	boss_phase_left = intro_duration()
@@ -507,6 +610,14 @@ func _start_boss() -> void:
 	boss_target = {}
 	boss_cards.clear()
 	passage = []
+	# 接關先固定篇目，看到第一句才算讀過。直接挑戰在登場動畫中離開不消耗篇目。
+	passage_id = ""
+	if not story_route.is_empty():
+		passage_id = boss_id + "/" + story_route
+	elif saved_passage is String and saved_passage in _passage_ids():
+		passage_id = saved_passage
+	elif not boss_challenge_only:
+		passage_id = _pick_challenge_passage()
 	passage_line = -1
 	typed.clear()
 	target_id = -1
@@ -517,24 +628,78 @@ func _card(word: String, reading_text: String) -> Dictionary:
 	return {"id": 0, "word": word, "readings": Array(reading_text.split(" ")), "char_index": 0}
 
 
-func _draw_passage() -> Array:
-	var articles: Array = CampaignLexicon.PASSAGES[boss_id]
-	var openings := articles.map(func(article: Array): return article[0][0])
-	var seen: Array = []
-	# v0.5.1 stored all lines shown in one fight. Its opening also identifies that article.
-	for entry in boss_word_history.get(boss_id, []):
-		if entry in openings and entry not in seen:
-			seen.append(entry)
-	var choices := articles.filter(func(article: Array): return article[0][0] not in seen)
+func _select_route(point: Dictionary, stage: int) -> String:
+	var saved: Variant = point.get("story_route")
+	# 路線欄損壞時，只信任屬於當前首領與型態的有效篇目。
+	if saved not in CampaignLexicon.STORY_ROUTES and point.get("encounter") == "boss" and point.get("passage_id") is String:
+		var id: String = Campaign.forms(stage)[point.get("form", 0)]
+		for route in CampaignLexicon.STORY_ROUTES:
+			if point.get("passage_id") == id + "/" + route:
+				saved = route
+				break
+	if saved is String and saved in CampaignLexicon.STORY_ROUTES:
+		if saved not in route_history:
+			route_history.append(saved)
+		return saved
+	var choices := CampaignLexicon.STORY_ROUTES.filter(func(route): return route not in route_history)
 	if choices.is_empty():
-		var last: String = seen.back()
-		choices = articles.filter(func(article: Array): return article[0][0] != last)
+		choices = CampaignLexicon.STORY_ROUTES.duplicate()
+		choices.erase(route_history.back())
+		route_history.clear()
+	# 避免開局選篇改變一般波的洗牌序列。
+	var index := RandomNumberGenerator.new().randi_range(0, choices.size() - 1)
+	route_history.append(choices[index])
+	return choices[index]
+
+
+func _passage_ids() -> Array:
+	return PASSAGE_IDS.map(func(key): return boss_id + "/" + key)
+
+
+func _challenge_seen() -> Array:
+	var ids := _passage_ids()
+	var openings: Array = CampaignLexicon.PASSAGES[boss_id].map(func(article: Array): return article[0][0])
+	var seen: Array = []
+	# v0.5.1 記下所有亮過的句子，後續版本僅記首句。兩者都可由首句換回篇目 ID。
+	for entry in boss_word_history.get(boss_id, []):
+		if entry is String:
+			var id: String = ids[openings.find(entry)] if entry in openings else entry
+			if id in ids and id not in seen:
+				seen.append(id)
+	return seen
+
+
+func _pick_challenge_passage() -> String:
+	var seen := _challenge_seen()
+	var choices := _passage_ids().filter(func(id): return id not in seen)
+	if choices.is_empty():
+		choices = _passage_ids()
+		choices.erase(seen.back())
+	return choices.pick_random()
+
+
+func _draw_passage() -> Array:
+	if passage_id.is_empty():
+		passage_id = _pick_challenge_passage()
+	var practice := story_route.is_empty()
+	var history := boss_word_history if practice else story_word_history
+	var seen: Array = _challenge_seen() if practice else history.get(boss_id, [])
+	if practice and seen.size() == PASSAGE_IDS.size() and seen.back() != passage_id:
 		seen.clear()
-	var article: Array = choices.pick_random()
-	seen.append(article[0][0])
-	boss_word_history[boss_id] = seen
-	boss_words_shown.emit(boss_id, seen)
-	return article
+	if passage_id not in seen:
+		seen.append(passage_id)
+		history[boss_id] = seen
+		passage_history_changed.emit(boss_id)
+	return CampaignLexicon.PASSAGES[boss_id][_passage_ids().find(passage_id)]
+
+
+func _finish_passage() -> void:
+	var completed := boss_completed if story_route.is_empty() else story_completed
+	var read: Array = completed.get(boss_id, [])
+	if not passage_id.is_empty() and passage_id not in read:
+		read.append(passage_id)
+		completed[boss_id] = read
+		passage_history_changed.emit(boss_id)
 
 
 func _next_boss_word() -> void:
@@ -561,8 +726,7 @@ func _next_boss_word() -> void:
 			for option in syllable.split("/"):
 				longest = maxi(longest, _keys_for_reading(option).size())
 			key_count += longest
-	# Keep the final forms at the last chapter's pace. Both arms share one reading allowance.
-	var difficulty := float(mini(stage_index, Campaign.FINAL_STAGE - 1)) / (Campaign.FINAL_STAGE - 1)
+	var difficulty := float(mini(stage_index, BOSS_PACE_CAP)) / BOSS_PACE_CAP
 	boss_time_limit = 4.0 + lerpf(1.25, 0.80, difficulty) * key_count
 	boss_time_left = boss_time_limit
 	boss_phase_left = 0.0
@@ -718,6 +882,10 @@ func press(key: String) -> bool:
 	if state == "combat":
 		_practice.last_pressed[key] = _practice.count
 	var syllable_done := typed.size() == _keys_for_reading(options[0]).size()
+	# 只認本字新達到的鍵數或完成一字。退格再打同一段、錯鍵和暫停都不刷新。
+	if state == "combat" and not horde and (newly_locked or syllable_done or typed.size() > _longest_prefix):
+		_last_progress_at = combat_time
+		_longest_prefix = 0 if syllable_done else typed.size()
 	# 取最後一鍵生效前的最短倒數，戰報開關不影響調速。
 	var urgent := nearest_enemy() if horde else {}
 	var slack: float = urgent.seconds_left if horde else 0.0
@@ -756,6 +924,8 @@ func _complete_boss_card() -> void:
 			second_card_delay = 0.0
 			return
 	boss_hp -= 1
+	if boss_hp == 0:
+		_finish_passage()
 	boss_phase = "hurt"
 	boss_phase_left = BOSS_HURT_TIME
 	if boss_id == "final_press" and boss_hp == 0:
@@ -764,6 +934,9 @@ func _complete_boss_card() -> void:
 
 func _strike_regular(enemy: Dictionary, eliminated: bool) -> void:
 	if not eliminated:
+		# 近身命中仍爭取原本的秒數，畫面只做受擊動作，不把整隻怪送回遠處。
+		if not horde and seconds_left(enemy) <= KILL_HANDOFF_SECONDS:
+			enemy.close_pressure = true
 		enemy.progress = maxf(0.0, enemy.progress - KNOCKBACK_SECONDS / approach_seconds)
 		struck.emit(enemy.id, false)
 		return
@@ -772,6 +945,11 @@ func _strike_regular(enemy: Dictionary, eliminated: bool) -> void:
 	target_id = -1
 	kills += 1
 	score += 100
+	if not horde:
+		var boundary := 1.0 - KILL_HANDOFF_SECONDS / approach_seconds
+		for survivor in enemies:
+			if survivor.slot >= 0:
+				survivor.progress = minf(survivor.progress, boundary)
 	# 場地仍在交戰時通知最後一名敵人的退場，接著才切頭目畫面。
 	struck.emit(enemy.id, true)
 	if horde:

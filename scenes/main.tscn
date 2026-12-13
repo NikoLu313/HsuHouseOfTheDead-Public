@@ -9,6 +9,7 @@
 [ext_resource type="Shader" path="res://assets/entrances/act_entrance.gdshader" id="6"]
 [ext_resource type="Script" path="res://scripts/horde_report.gd" id="7"]
 [ext_resource type="Script" path="res://scripts/horde_alert.gd" id="8"]
+[ext_resource type="Script" path="res://scripts/stage_loading.gd" id="9"]
 
 [sub_resource type="ShaderMaterial" id="ActEntranceMaterial"]
 shader = ExtResource("6")
@@ -286,3 +287,11 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0.01, 0.028, 0.038, 0.93)
 script = ExtResource("7")
+
+[node name="StageLoading" type="Control" parent="Interface/Hud"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("9")

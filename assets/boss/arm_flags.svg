@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="320" viewBox="0 0 960 160">
+  <rect width="960" height="160" fill="#000"/>
+  <!-- Ragged bottoms with the original holes and notches. -->
+  <g stroke-linejoin="round" stroke-width="4">
+    <path fill="#f00" stroke="#f00" d="M10 47 L16 46 L21 54 L22 49 L35 58 L40 65 L46 67 L50 62 L44 137 L40 135 L38 138 L34 137 L31 134 L23 132 L24 122 L20 126 L12 124 L7 121 L1 121 Z"/>
+    <path fill="#0f0" stroke="#0f0" d="M87 0 H106 L109 3 L118 3 L114 57 L109 53 L103 49 L102 47 L97 46 L96 43 L91 42 L86 36 L82 39 Z"/>
+    <path fill="#f00" stroke="#f00" d="M871 15 L875 17 L900 1 L909 0 L914 61 L911 58 L906 60 L904 65 L899 61 L894 62 L893 72 L884 73 L878 80 L875 78 Z"/>
+    <path fill="#0f0" stroke="#0f0" d="M919 0 H960 V30 L956 27 L955 18 L952 19 L951 31 L950 48 L942 50 L939 53 L934 54 L927 61 Z"/>
+  </g>
+</svg>

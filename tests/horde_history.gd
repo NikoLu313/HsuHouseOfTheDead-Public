@@ -1,6 +1,7 @@
 extends SceneTree
 
 const History := preload("res://scripts/horde_history.gd")
+const Campaign := preload("res://scripts/campaign.gd")
 const Recorder := preload("res://scripts/horde_recorder.gd")
 var failures := 0
 var path := "user://history-test-%d-%d.json" % [OS.get_process_id(), Time.get_ticks_usec()]
@@ -52,13 +53,25 @@ func check_persistence() -> void:
 	check(loaded.entries[0].timeline[0].hits == 1 and loaded.entries[0].select_seconds == 3.25, "Lost metrics")
 	check(loaded.entries[0].timeline[0].measured_rate == 2.1, "Lost historical typing speed")
 	var invalid := sample(2)
-	invalid.stage = 9
+	invalid.stage = Campaign.FINAL_STAGE
 	var saved := FileAccess.get_sha256(path)
 	check(not loaded.append(invalid) and FileAccess.get_sha256(path) == saved, "Invalid stage was saved")
 	check(history.append(sample(3)), "Independent writer failed")
 	saved = FileAccess.get_sha256(path)
 	check(not loaded.append(sample(4)) and FileAccess.get_sha256(path) == saved, "Stale writer overwrote file")
 	check(loaded.entries[0].kills == 4 and not loaded.error_message.is_empty(), "Lost in-memory result")
+	# The nine original stages keep their numeric indexes. New maps append after them.
+	for id in ["paper-ferry", "paper-alley", "paper-shrine"]:
+		var paper := sample(1)
+		paper.stage = Campaign.stage_for_id(id)
+		paper.version = ProjectSettings.get_setting("application/config/version")
+		check(history.append(paper), "New stage was rejected: " + id)
+	loaded.load_history(path)
+	if loaded.entries.size() >= 4:
+		check(loaded.entries[0].stage == 11 and loaded.entries[1].stage == 10 and loaded.entries[2].stage == 9, "Lost paper maps")
+		check(loaded.entries[3].stage == 3 and loaded.entries[3].version == "0.5.7", "Legacy map changed")
+	else:
+		check(false, "Could not reload mixed history")
 
 
 func detailed_sample() -> Dictionary:

@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="512" viewBox="1050 420 125 160">
+  <!-- The two blades share one silhouette and one pivot below the finger loops. -->
+  <rect x="1050" y="420" width="125" height="160" fill="black"/>
+  <path fill="white" stroke="white" stroke-width="4.5" stroke-linejoin="round"
+    d="M1129 429 L1141 427 L1138 449 L1144 450 L1151 443 L1158 441
+       L1161 450 L1154 452 L1153 458 L1148 462 L1145 476
+       L1138 496 L1126 523 L1115 547 L1100 576 L1097 576 L1104 548
+       L1110 528 L1116 506 L1123 481 L1111 506 L1093 534
+       L1072 563 L1078 541 L1087 524 L1095 507 L1104 490 L1122 462 L1127 454 Z"/>
+</svg>

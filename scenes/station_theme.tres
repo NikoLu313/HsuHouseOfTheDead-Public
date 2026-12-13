@@ -141,6 +141,22 @@ corner_radius_top_right = 3
 corner_radius_bottom_left = 3
 corner_radius_bottom_right = 3
 
+[sub_resource type="StyleBoxFlat" id="WarningPlate"]
+bg_color = Color(0.36, 0.05, 0.035, 0.98)
+border_color = Color(1.0, 0.47, 0.31, 1)
+border_width_left = 4
+border_width_top = 2
+border_width_right = 4
+border_width_bottom = 2
+content_margin_left = 9.0
+content_margin_top = 2.0
+content_margin_right = 11.0
+content_margin_bottom = 3.0
+corner_radius_top_left = 4
+corner_radius_top_right = 4
+corner_radius_bottom_left = 4
+corner_radius_bottom_right = 4
+
 [sub_resource type="StyleBoxFlat" id="LockedPlate"]
 bg_color = Color(0.26, 0.075, 0.052, 0.97)
 border_color = Color(1.0, 0.70, 0.29, 1)
@@ -190,5 +206,7 @@ KeyDone/base_type = &"PanelContainer"
 KeyDone/styles/panel = SubResource("KeyDone")
 WordPlate/base_type = &"PanelContainer"
 WordPlate/styles/panel = SubResource("WordPlate")
+WarningPlate/base_type = &"PanelContainer"
+WarningPlate/styles/panel = SubResource("WarningPlate")
 LockedPlate/base_type = &"PanelContainer"
 LockedPlate/styles/panel = SubResource("LockedPlate")

@@ -10,7 +10,15 @@ const REQUIRED := {
 	"露出": "ㄌㄡˋ/ㄌㄨˋ ㄔㄨ", "空白": "ㄎㄨㄥˋ/ㄎㄨㄥ ㄅㄞˊ",
 	"空位": "ㄎㄨㄥˋ/ㄎㄨㄥ ㄨㄟˋ", "轉動": "ㄓㄨㄢˇ/ㄓㄨㄢˋ ㄉㄨㄥˋ",
 	"帆布": "ㄈㄢˊ/ㄈㄢ ㄅㄨˋ", "燈芯": "ㄉㄥ ㄒㄧㄣ/ㄒㄧㄣˋ",
-	"碼頭": "ㄇㄚˇ ˙ㄊㄡ/ㄊㄡˊ", "霧氣": "ㄨˋ ㄑㄧˋ/˙ㄑㄧ", "扶手": "ㄈㄨˊ ㄕㄡˇ/˙ㄕㄡ"
+	"碼頭": "ㄇㄚˇ ˙ㄊㄡ/ㄊㄡˊ", "霧氣": "ㄨˋ ㄑㄧˋ/˙ㄑㄧ", "扶手": "ㄈㄨˊ ㄕㄡˇ/˙ㄕㄡ",
+	"空轎": "ㄎㄨㄥ ㄐㄧㄠˋ", "門口空著": "ㄇㄣˊ ㄎㄡˇ ㄎㄨㄥ/ㄎㄨㄥˋ ˙ㄓㄜ",
+	"名字寫反": "ㄇㄧㄥˊ ˙ㄗ/ㄗˋ ㄒㄧㄝˇ ㄈㄢˇ", "還在學": "ㄏㄞˊ ㄗㄞˋ ㄒㄩㄝˊ",
+	"量好": "ㄌㄧㄤˊ ㄏㄠˇ", "船帆長在牠背上": "ㄔㄨㄢˊ ㄈㄢˊ ㄓㄤˇ ㄗㄞˋ ㄊㄚ ㄅㄟˋ ㄕㄤˋ",
+	"名字": "ㄇㄧㄥˊ ˙ㄗ/ㄗˋ", "搖晃": "ㄧㄠˊ ㄏㄨㄤˋ/˙ㄏㄨㄤ",
+	"明天那欄空著": "ㄇㄧㄥˊ ㄊㄧㄢ ㄋㄚˋ ㄌㄢˊ ㄎㄨㄥ/ㄎㄨㄥˋ ˙ㄓㄜ",
+	"空格": "ㄎㄨㄥˋ ㄍㄜˊ", "鉛字": "ㄑㄧㄢ ㄗˋ",
+	"空碼頭傳來木輪轉動的聲音": "ㄎㄨㄥ ㄇㄚˇ ˙ㄊㄡ/ㄊㄡˊ ㄔㄨㄢˊ ㄌㄞˊ ㄇㄨˋ ㄌㄨㄣˊ ㄓㄨㄢˇ/ㄓㄨㄢˋ ㄉㄨㄥˋ ˙ㄉㄜ ㄕㄥ ㄧㄣ",
+	"上頭只剩我來時的日期": "ㄕㄤˋ ˙ㄊㄡ/ㄊㄡˊ ㄓˇ ㄕㄥˋ ㄨㄛˇ ㄌㄞˊ ㄕˊ ˙ㄉㄜ ㄖˋ ㄑㄧˊ/ㄑㄧ"
 }
 
 var failures := 0
@@ -37,7 +45,7 @@ func verify_text(text: String, reading: String) -> int:
 	var variants := 1
 	for syllable in syllables:
 		var options := syllable.split("/")
-		variants = maxi(variants, options.size())
+		variants *= options.size()
 		for option in options:
 			if option.is_empty():
 				check(false, "Empty reading: " + text)
@@ -50,10 +58,8 @@ func verify_text(text: String, reading: String) -> int:
 		var offset := text.find(word)
 		while offset >= 0:
 			covered[word] = true
-			var expected: PackedStringArray = REQUIRED[word].split(" ")
-			for i in expected.size():
-				for variant in expected[i].split("/"):
-					check(variant in syllables[offset + i].split("/"), text + " missing " + variant)
+			var actual := " ".join(syllables.slice(offset, offset + word.length()))
+			check(actual == REQUIRED[word], "Wrong readings or primary in %s: %s" % [text, actual])
 			offset = text.find(word, offset + 1)
 	return variants
 
@@ -80,16 +86,19 @@ func check_front(g: Game) -> void:
 			check(g.nearest_enemy(key).get("id") == enemy.id, "Unreachable card: " + enemy.word)
 
 
-func type_card(g: Game, card: Dictionary, variant: int) -> void:
+# 每字取一個選項，再把剩下的編號交給下一字與下一張牌。兩處雙音會跑完四種排列。
+func type_card(g: Game, card: Dictionary, variant: int) -> int:
 	for i in card.readings.size():
 		var options: PackedStringArray = card.readings[i].split("/")
 		var reading := options[variant % options.size()]
+		variant = floori(float(variant) / options.size())
 		for key in g._keys_for_reading(reading):
 			if not g.press(key):
 				check(false, "Rejected " + reading + " in " + card.word)
-				return
+				return 0
 		check(card.char_index == i + 1, "Did not advance " + card.word)
 		tested += 1
+	return variant
 
 
 func play_bank(stage: int, endless: bool) -> int:
@@ -138,8 +147,9 @@ func play_boss(stage: int, form: int) -> int:
 						used[key] = true
 				check(" ".join(actual) == Rules.resolve(line[0], line[1]), "Lost reading: " + line[0])
 				# 四臂排字偶先打右牌，走過實際選牌流程。
+				var remaining := variant
 				for i in range(g.boss_cards.size() - 1, -1, -1):
-					type_card(g, g.boss_cards[i], variant)
+					remaining = type_card(g, g.boss_cards[i], remaining)
 				check(g.boss_phase == "hurt", "Boss line incomplete: " + line[0])
 				g.advance(Game.BOSS_HURT_TIME + 0.01)
 	return articles.size()
@@ -168,13 +178,56 @@ func check_wave_lock() -> void:
 			check_front(g)
 
 
+func check_paper_lock() -> void:
+	# 紙與剪共用 J。紙人鎖定後，第二字的 R 不能轉去打剛進場的人影。
+	var g := Game.new()
+	g.start(Game.Campaign.stage_for_id("paper-alley"), "紙人")
+	g._word_deck = ["紙人", "剪影", "布尺", "面具", "人影"]
+	g.advance(2.5)
+	check(g.press("j") and g.target_id == 1, "Could not lock 紙人")
+	g.advance(Game.STAGES[g.stage_index].group_interval + Game.WALK_IN_TIME)
+	check_front(g)
+	check(g.typed == ["j"] and g.target_id == 1, "Lost partial input on 紙人")
+	check(g.nearest_enemy("r").get("word") == "人影", "Missing R target beside 紙人")
+	check(g.press("f") and g.press("r") and g.target_id == 1, "R switched to 人影")
+	check(g.press("n") and g.press("d") and g.kills == 1, "Could not finish 紙人")
+	check(g.nearest_enemy("j").get("word") == "剪影", "J not reused after 紙人")
+
+
+func check_context(text: String, written: String, rejected: Dictionary) -> void:
+	check(Rules.resolve(text, written) == written, "Merged different meanings: " + text)
+	for index: int in rejected:
+		var g := Game.new()
+		g.start_boss_challenge()
+		g.passage = [[text, written]]
+		g.advance(g.intro_duration())
+		var card := g.boss_cards[0]
+		for i in index:
+			for key in g.keys_for_enemy(card):
+				check(g.press(key), "Rejected prefix: " + text)
+		# 同聲韻可能到聲調鍵才分岔。錯義讀法不得讓該字完成。
+		var refused := false
+		for key in g._keys_for_reading(rejected[index]):
+			if not g.press(key):
+				refused = true
+				break
+		check(refused and card.char_index == index, "Accepted %s in %s" % [rejected[index], text])
+
+
 func run() -> void:
 	seed(508)
-	var context := "ㄓㄢˋ ㄓㄤˇ ㄅㄚˇ ㄔㄤˊ ㄓㄣ ㄨㄤˇ ㄏㄨㄟˊ ㄅㄛ"
-	check(Rules.resolve("站長把長針往回撥", context) == context, "Merged different meanings of 長")
-	check(Rules.resolve("一行行李", "ㄧ ㄏㄤˊ ㄒㄧㄥˊ ㄌㄧˇ") == "ㄧ ㄏㄤˊ ㄒㄧㄥˊ ㄌㄧˇ", "Merged 行")
+	check_context("站長把長針往回撥", "ㄓㄢˋ ㄓㄤˇ ㄅㄚˇ ㄔㄤˊ ㄓㄣ ㄨㄤˇ ㄏㄨㄟˊ ㄅㄛ", {1: "ㄔㄤˊ", 3: "ㄓㄤˇ"})
+	check_context("一行行李", "ㄧ ㄏㄤˊ ㄒㄧㄥˊ ㄌㄧˇ", {1: "ㄒㄧㄥˊ", 2: "ㄏㄤˊ"})
+	check_context("空轎", REQUIRED["空轎"], {0: "ㄎㄨㄥˋ"})
+	check_context("空格", REQUIRED["空格"], {0: "ㄎㄨㄥ"})
+	check_context("鉛字", REQUIRED["鉛字"], {1: "˙ㄗ"})
+	check_context("還在學", REQUIRED["還在學"], {0: "ㄏㄨㄢˊ"})
+	check_context("量好", REQUIRED["量好"], {0: "ㄌㄧㄤˋ"})
 	check(Rules.resolve("璃", "ㄌㄧˊ", true) == "ㄌㄧˊ", "Leaked a contextual neutral tone")
+	check(Rules.resolve("字", "ㄗˋ", true) == "ㄗˋ", "Leaked 名字 into horde")
+	check(Rules.resolve("晃", "ㄏㄨㄤˋ", true) == "ㄏㄨㄤˋ", "Leaked 搖晃 into horde")
 	check_wave_lock()
+	check_paper_lock()
 	var words := 0
 	var glyphs := 0
 	var articles := 0

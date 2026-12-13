@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1496" height="940" viewBox="0 0 748 470">
+  <rect width="748" height="470" fill="black"/>
+  <!-- Green: semaphore blade. The front of the pivot remains on top. -->
+  <path fill="#0f0" d="M142 -6 H205 L205 71 L205.5 146 L202 153 L190 151 Q176 146 156 153 L143 154 Z"/>
+  <!-- The tips of the moustache. The lip and the centre of the beard are fixed. -->
+  <path fill="#00f" stroke="#00f" stroke-width="1" stroke-linejoin="round"
+        d="M282 321 Q293 327 301 316 L296 315 L302 314 L312 303 L307 305
+           L321 294 L314 295 L331 286 L348 275 L363 281 L359 317
+           L344 322 L349 316 Q333 329 320 331 L326 325 L310 331 L315 326
+           Q297 335 282 321 Z
+           M500 318 Q487 326 477 309 L480 308 L472 306 L465 298 L470 299
+           L458 289 L446 282 L429 274 L417 281 L420 314 L435 320 L432 315
+           L443 323 L441 317 L457 328 L453 320 L470 330 L466 324 L483 331
+           L476 324 Q491 328 500 318 Z"/>
+  <!-- Red: the lever, ball, thumb and fingers form a single moving silhouette. -->
+  <path fill="#f00" stroke="#f00" stroke-width="1" stroke-linejoin="round"
+        d="M603 278 Q601 255 614 239 Q627 219 654 218
+           C678 217 703 234 708 253 Q716 278 704 299
+           L725 304 Q735 306 739 321 L740 338 L746 352
+           L741 363 L742 388 L741 412 L747 434 L736 470
+           L590 476 L593 458 L600 449 L591 447 L580 439
+           Q576 434 578 428 L579 425 L578 412 Q578 405 584 399
+           Q577 390 581 375 L582 369 L573 364 Q561 359 571 342
+           Q565 327 577 316 Q584 305 600 307 L612 296 Z"/>
+  <!-- Blue over red: finger creases, bounded by the grip. -->
+  <path fill="#f0f" d="M602 310 Q617 286 639 284 L658 288 L678 300 L705 309
+      L717 326 L682 335 L630 330 L600 342 Z
+      M588 370 L610 341 L623 333 L683 336 L709 348 L696 367
+      L650 372 L618 372 L592 387 Z
+      M585 409 L608 382 L625 375 L690 379 L705 396 L689 409
+      L670 415 L618 416 L587 428 Z"/>
+</svg>

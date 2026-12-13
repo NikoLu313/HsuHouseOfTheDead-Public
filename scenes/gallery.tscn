@@ -32,6 +32,12 @@ text = "設定集"
 size_flags_horizontal = 3
 theme_override_font_sizes/font_size = 30
 
+[node name="Motion" type="Button" parent="Margin/Book/Head"]
+unique_name_in_owner = true
+text = "完整動態  F3"
+tooltip_text = "切換設定集和實戰的場景、首領動態"
+mouse_default_cursor_shape = 2
+
 [node name="Return" type="Button" parent="Margin/Book/Head"]
 unique_name_in_owner = true
 text = "返回首頁  Esc"
@@ -114,6 +120,8 @@ theme_override_constants/separation = 10
 [node name="Pose" type="Label" parent="Margin/Book/Footer"]
 unique_name_in_owner = true
 size_flags_horizontal = 3
+clip_text = true
+theme_override_font_sizes/font_size = 15
 theme_override_colors/font_color = Color(0.90, 0.74, 0.51, 1)
 
 [node name="Keys" type="Label" parent="Margin/Book/Footer"]

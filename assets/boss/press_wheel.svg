@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="580" viewBox="700 0 260 290">
+  <rect x="700" width="260" height="290" fill="#000"/>
+  <!-- Red spokes include the dark return faces. Magenta indicates the tangent
+       surface of the rim, which cannot change its silhouette under rotation. -->
+  <g fill="#f00" stroke="#f00" stroke-width="0.8" stroke-linejoin="round">
+    <path d="M826 21 L865 17 Q858 23 862 35 L890 106 L860 116 L834 47 Q832 36 826 21 Z"/>
+    <path d="M907 33 Q917 52 908 69 L887 112 L917 110 L931 68 Q935 58 941 55 Z"/>
+    <path d="M790 50 Q794 67 814 79 L872 125 L858 149 L776 88 Q771 87 769 92 Z"/>
+    <path d="M764 132 Q777 153 787 152 L863 146 L864 169 L791 187 Q784 188 781 195 L770 177 Z"/>
+    <path d="M889 174 L915 173 L934 280 L908 280 L894 268 Z"/>
+    <path d="M930 175 L942 159 L960 181 V241 L943 215 Z"/>
+    <path d="M938 129 L960 125 V148 L942 149 Z"/>
+  </g>
+  <path fill="#f0f" d="M798 0 C724 51 730 167 778 229 L794 211 C743 128 767 37 841 23 Q911 5 960 84 L960 42 Q943 18 911 0 Z"/>
+  <!-- Foreground crank, bearing, shaft and the casing in front of the lower rim. -->
+  <path fill="#0f0" stroke="#0f0" stroke-width="2" stroke-linejoin="round" d="M729 244 L771 230 L783 215 Q790 211 796 211 L803 208 Q811 199 823 200 L860 167 Q852 134 859 119 Q863 113 878 107 Q884 101 896 100 L920 99 Q944 99 951 125 Q960 146 951 166 L927 185 L910 191 L856 230 Q889 242 906 269 Q919 278 928 273 L960 277 V290 H729 Z"/>
+</svg>

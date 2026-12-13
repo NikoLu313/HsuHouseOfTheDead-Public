@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="300" viewBox="0 100 960 150">
+  <!-- Only the articulated gold spurs above the two fixed clock hubs. -->
+  <rect x="0" y="100" width="960" height="150" fill="#000"/>
+  <g fill="#f00" stroke="#f00" stroke-width="1.8" stroke-linejoin="round">
+    <path d="M76 147 L96 131 L93 127 L99 122 L111 122 L116 120 L150 119 L175 120 L189 124 L191 130 Q152 128 126 149 L111 164 L107 170 L94 157 Z"/>
+    <path d="M868 149 L850 133 L848 121 L820 120 L790 119 L766 120 L754 123 L749 130 Q795 128 821 154 L835 171 L846 158 Z"/>
+  </g>
+</svg>

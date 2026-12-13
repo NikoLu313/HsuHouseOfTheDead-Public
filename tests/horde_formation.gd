@@ -20,6 +20,7 @@ func check(ok: bool, message: String) -> void:
 func inspect(stage: int) -> void:
 	var world = main.world
 	var front: Array[float] = []
+	var first_keys := {}
 	var waiting: Array[Vector3] = []
 	var heights_by_depth: Array[Vector2] = []
 	var place: Dictionary = Game.Campaign.STAGES[stage]
@@ -53,7 +54,11 @@ func inspect(stage: int) -> void:
 				check(pos.distance_to(other) > 0.1, "Waiting enemies share a position")
 			waiting.append(pos)
 		else:
-			front.append(foot.x / root.size.x)
+			front.append(foot.x / viewport_size.x)
+			for key in enemy.first_keys:
+				check(not first_keys.has(key), "%s: duplicate first key %s" % [place.id, key])
+				check(main.game.nearest_enemy(key).get("id") == enemy.id, "%s: unreachable card %s" % [place.id, enemy.word])
+				first_keys[key] = true
 			check(main.plates[enemy.id].visible, "Promoted enemy has no visible plate")
 			var plate: Rect2 = main.plates[enemy.id].get_rect()
 			for other in main.game.enemies:
@@ -121,6 +126,12 @@ func check_approach(stage: int) -> void:
 		if place.id == "wharf":
 			check(card.y >= 0.55 and card.y <= 0.70 and card.z >= 0.07 and card.z <= 0.13, "Wharf: wrong rear depth or scale")
 			check((card.x - 0.5) * side > 0.25 and (card.x - walk.x) * side > 0.02, "Wharf: no inward diagonal from flank")
+		elif place.world == 3:
+			var u: float = 0.5 + (card.x - 0.5) * view.x / (view.y * main.world.ART_ASPECT)
+			var edge: float = main.world._ground_edge_y(u)
+			check(card.y >= edge - 0.003 and card.y <= edge + 0.115, "%s: first card off rear ground" % place.id)
+			check(card.z >= 0.07 and card.z <= 0.13, "%s: wrong first-card scale" % place.id)
+			check((card.x - 0.5) * side > 0.25 and (card.x - walk.x) * side > 0.02, "%s: no inward approach" % place.id)
 		else:
 			check(card.z >= 0.08 and card.z <= 0.145, "%s: wrong first-card scale" % place.id)
 		check(walk.y > card.y + 0.04 and walk.z > card.z * 1.10, "%s: lit attacker did not grow with depth" % place.id)
@@ -232,11 +243,11 @@ func run() -> void:
 		inspect(stage)
 	for stage in Game.Campaign.FINAL_STAGE:
 		var place: Dictionary = Game.Campaign.STAGES[stage]
-		if place.world == 0 or place.id == "wharf":
+		if place.world == 0 or place.id == "wharf" or place.world == 3:
 			check_approach(stage)
 	await create_timer(1.1).timeout
 	main.queue_free()
 	await process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://verify-formation-%d.json" % OS.get_process_id()))
-	print("Horde formation, 9 stages before and after replacement: ", failures, " failures")
+	print("Horde formation, ", Game.Campaign.FINAL_STAGE, " stages before and after replacement: ", failures, " failures")
 	quit(1 if failures else 0)

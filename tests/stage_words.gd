@@ -1,6 +1,11 @@
 extends SceneTree
 
 const Game := preload("res://scripts/level_game.gd")
+const PAPER_STAGES := {
+	"paper-ferry": ["木屐沾水", 6],
+	"paper-alley": ["雨停傘開", 6],
+	"paper-shrine": ["紅鬚落灰", 7],
+}
 var failed := false
 
 
@@ -45,7 +50,7 @@ func play_wave(game: Game, stage: int, seen: Dictionary) -> void:
 		if enemy.char_index == 0:
 			verify(not dealt.has(enemy.word), "Repeat within wave: " + enemy.word)
 			dealt[enemy.word] = true
-			seen[enemy.word] = true
+			seen[enemy.word] = seen.get(enemy.word, 0) + 1
 			if enemy.word.length() > 2:
 				long_count += 1
 		for key in game.keys():
@@ -57,6 +62,7 @@ func play_wave(game: Game, stage: int, seen: Dictionary) -> void:
 func run() -> void:
 	seed(4137)
 	var game := Game.new()
+	var paper_words := {}
 	for stage in Game.Campaign.FINAL_STAGE:
 		var place: Dictionary = Game.STAGES[stage]
 		game.start(stage)
@@ -69,12 +75,37 @@ func run() -> void:
 		var horde := Game.EndlessHorde.new(place.world)
 		check_bank(horde.bank)
 		verify(horde.bank.size() >= 70, "Small single-character bank: " + place.id)
+		if place.id in PAPER_STAGES:
+			var stage_words: Dictionary = Game.CampaignLexicon.WAVES[place.id]
+			var expected: Array = PAPER_STAGES[place.id]
+			verify(words.size() >= 44 and stage_words.size() >= 32, "Incomplete themed words: " + place.id)
+			verify(stage_words.has(expected[0]) and place.long_words == expected[1], "Wrong theme or pace: " + place.id)
+			verify(bank.size() == words.size() + stage_words.size(), "Shared and local words overlap: " + place.id)
+			paper_words.merge(bank)
+			var approved: Dictionary = Game.EndlessHorde.CHARACTERS[place.world]
+			verify(approved.size() >= 96 and horde.bank.size() == approved.size()
+				and horde.bank.has_all(approved.keys()), "Unreviewed paper horde characters")
+			for glyph in ["空", "著", "長", "誰", "地"]:
+				verify(not horde.bank.has(glyph), "Context needed for single glyph: " + glyph)
 		print(place.code, " | horde characters ", horde.bank.size())
 		var seen := {}
+		var new_counts := PackedStringArray()
 		for trial in 6:
+			var before := seen.size()
 			play_wave(game, stage, seen)
+			new_counts.append(str(seen.size() - before))
 		verify(seen.size() >= 32, "Too few distinct words across retries: " + place.id)
+		var local_count := 0
+		var most_common := ""
+		for word: String in seen:
+			if not words.has(word):
+				local_count += seen[word]
+			if seen[word] > seen.get(most_common, 0):
+				most_common = word
 		print(place.code, " | wave bank ", bank.size(), " | distinct in six plays ", seen.size(), " | long/10 ", place.long_words)
+		print("  new each play ", ", ".join(new_counts), " | local ", local_count, "/", 6 * Game.WAVE_SIZE,
+			" | most frequent ", most_common, " x", seen.get(most_common, 0))
+	verify(paper_words.size() >= 140, "Paper city vocabulary incomplete")
 	var pools := Game.CampaignLexicon.DUELS.values()
 	pools.append_array([Game.Lexicon.BOSS_WORDS, Game.Lexicon.SIGNAL_ORDERS, Game.Lexicon.MIDNIGHT_WORDS])
 	var total := 0

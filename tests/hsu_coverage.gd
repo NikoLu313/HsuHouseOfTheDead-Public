@@ -18,14 +18,17 @@ func run() -> void:
 			push_error("Missing Hsu mapping for key: " + key)
 			failures += 1
 	var bank_totals := {}
-	for world in 3:
+	# 印刷所只有首領戰，其餘大關依實際小關名單連玩，沿用同一份補鍵進度。
+	for world in range(Game.Campaign.WORLDS.size() - 1):
 		for mode in ["campaign", "horde"]:
 			var worst := expected.size()
 			for trial in TRIALS:
 				seed(4600 + trial)
 				var seen := {}
 				var game := Game.new()
-				for stage in range(world * 3, world * 3 + 3):
+				for stage in Game.Campaign.FINAL_STAGE:
+					if Game.STAGES[stage].world != world:
+						continue
 					if mode == "horde":
 						game.start_horde(stage)
 					else:

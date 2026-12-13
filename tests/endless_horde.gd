@@ -88,7 +88,8 @@ func play(stage: int, speed: float, slowdown: bool, remembered: float = 0.0) -> 
 		check(g.horde.rate - old_rate <= 0.12001, "Pace jumped after a single input")
 		if g.kills == 44 and g.target_id == -1:
 			before_slowdown = g.horde.rate
-	check(kinds.size() == 9 and bosses.size() == 2, "Incomplete act or walking boss roster")
+	var expected_kinds := 12 if Game.STAGES[stage].world == 3 else 9
+	check(kinds.size() == expected_kinds and bosses.size() == Game.Campaign.WALKING_BOSSES.size(), "Incomplete act or walking boss roster")
 	check(g.kills == 72 and g.hp == 3, "Unavoidable damage at stage %d, %.2f keys/s" % [stage, speed])
 	if slowdown:
 		check(g.horde.rate < before_slowdown * 0.6, "Pace stayed high after slowing down")
@@ -108,7 +109,8 @@ func check_picker(main) -> void:
 		menu.handle_key(KEY_ESCAPE)
 	start.grab_focus()
 	menu.handle_key(KEY_ENTER)
-	check(panel.is_visible_in_tree() and grid.columns == 3 and grid.get_child_count() == 9, "Expected nine horde maps")
+	var shortcuts := "1234567890-="
+	check(panel.is_visible_in_tree() and grid.columns == 3 and grid.get_child_count() == shortcuts.length(), "Expected twelve horde maps")
 	if grid.get_child_count() != Game.Campaign.FINAL_STAGE:
 		return
 	menu.handle_key(KEY_ESCAPE)
@@ -124,7 +126,8 @@ func check_picker(main) -> void:
 		var caption: String = option.get_node("Caption").text
 		check(place.code in caption and place.name in caption, "Wrong horde option " + place.id)
 		check(option.get_node("Preview").texture == place.picture, "Wrong horde thumbnail " + place.id)
-		menu.handle_key(KEY_1 + stage)
+		check(option.get_node("Key").text == shortcuts[stage], "Shortcut label " + place.id)
+		menu.handle_key(shortcuts.unicode_at(stage))
 		check(g.horde != null and g.state == "combat" and g.stage_index == stage, "Horde shortcut " + place.id)
 		main._process(1.0 / 60.0)
 		check(main.world._station == stage and place.name in main.get_node("%Stop").text, "Horde backdrop or HUD " + place.id)
@@ -132,11 +135,15 @@ func check_picker(main) -> void:
 		check(g.horde != null and g.stage_index == stage, "Horde retry changed map " + place.id)
 		main._return_to_title()
 	start.pressed.emit()
-	check(root.gui_get_focus_owner() == grid.get_child(8), "Forgot last horde stage")
+	check(root.gui_get_focus_owner() == grid.get_child(grid.get_child_count() - 1), "Forgot last horde stage")
 	menu.handle_key(KEY_UP)
 	menu.handle_key(KEY_LEFT)
 	menu.handle_key(KEY_ENTER)
-	check(g.horde != null and g.stage_index == 4, "Horde arrow navigation")
+	check(g.horde != null and g.stage_index == Game.Campaign.stage_for_id("theater"), "Horde arrow navigation")
+	main._return_to_title()
+	start.pressed.emit()
+	menu.handle_key(KEY_KP_0)
+	check(g.horde != null and g.stage_index == Game.Campaign.stage_for_id("paper-ferry"), "Keypad zero did not start paper ferry")
 	main._return_to_title()
 	start.pressed.emit()
 	await process_frame
@@ -280,5 +287,5 @@ func run() -> void:
 			play(stage, 3.8, true)
 			play(stage, 0.65, false, 4.0)
 	await ui()
-	print("Endless horde: 9 backgrounds x 4 typing profiles x 4 seeds, 72 kills each; failures = ", failures)
+	print("Endless horde: ", Game.Campaign.FINAL_STAGE, " backgrounds x 4 typing profiles x 4 seeds, 72 kills each; failures = ", failures)
 	quit(1 if failures else 0)

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1440" height="900" viewBox="0 0 1440 900">
+<defs>
+  <linearGradient id="wood" x2="0" y2="1">
+    <stop stop-color="#1f1012"/><stop offset=".33" stop-color="#673125"/><stop offset=".62" stop-color="#49201c"/><stop offset="1" stop-color="#180e11"/>
+  </linearGradient>
+  <linearGradient id="brass" x1=".25" y1="0" x2=".8" y2="1">
+    <stop stop-color="#4b3023"/><stop offset=".16" stop-color="#d7a868"/><stop offset=".45" stop-color="#845635"/><stop offset=".66" stop-color="#614029"/><stop offset=".9" stop-color="#bc8451"/><stop offset="1" stop-color="#452c20"/>
+  </linearGradient>
+  <radialGradient id="light"><stop stop-color="#ffdd9a"/><stop offset=".6" stop-color="#d18751"/><stop offset="1" stop-color="#633227"/></radialGradient>
+  <g id="lattice" fill="none" stroke="#291819" stroke-width="11">
+    <path d="M0 0h100v100H0ZM50 0v24L24 50H0m24 0 26 26v24m0-24 26-26h24M76 50 50 24"/>
+    <path stroke="#78412a" stroke-width="2" d="M8 9h84v83H8ZM50 34l16 16-16 16-16-16Z"/>
+  </g>
+  <g id="line"><use xlink:href="#lattice"/><use xlink:href="#lattice" x="100"/><use xlink:href="#lattice" x="200"/><use xlink:href="#lattice" x="300"/><use xlink:href="#lattice" x="400"/></g>
+  <g id="stud"><circle r="12" fill="#1c1011"/><circle r="9" fill="url(#brass)"/><circle cx="-3" cy="-4" r="2" fill="#e1b775"/></g>
+  <g id="bar">
+    <path d="M0 0H701V64H0Z" fill="#261613" stroke="#0f0c0e" stroke-width="6"/>
+    <path d="M0 4H700M0 56H700" stroke="#945536" stroke-width="3"/>
+    <path d="M0 17H186L204 6H235L251 32 235 57H204L186 46H0Z" fill="url(#brass)"/>
+    <use xlink:href="#stud" x="46" y="32"/><use xlink:href="#stud" x="149" y="32"/><use xlink:href="#stud" x="220" y="32"/>
+    <use xlink:href="#stud" x="562" y="32"/><use xlink:href="#stud" x="653" y="32"/>
+  </g>
+  <g id="leaf">
+    <rect width="718" height="900" fill="url(#wood)"/>
+    <path d="M42 0v900M148 0v900M267 0v900M380 0v900M495 0v900M609 0v900M704 0v900" stroke="#1d1011" stroke-width="8"/>
+    <path d="M49 0v900M154 0v900M273 0v900M386 0v900M501 0v900M615 0v900M711 0v900" stroke="#89412a" stroke-width="2"/>
+    <rect x="94" y="66" width="536" height="337" fill="#331e19" stroke="#1b0f0e" stroke-width="12"/>
+    <g transform="translate(112 85)">
+      <rect width="500" height="300" fill="url(#light)"/>
+      <path d="M0 231Q122 164 188 209L320 152Q389 174 500 79V300H0" fill="#542f25" opacity=".28"/>
+      <path d="M0 177L89 133 208 205 274 155 500 259V300H0" fill="#36231f" opacity=".4"/>
+      <use xlink:href="#line"/><use xlink:href="#line" y="100"/><use xlink:href="#line" y="200"/>
+    </g>
+    <path d="M102 76h520v320H102Z M95 481h520v281H95Z M105 491h500v261H105Z" stroke="#a86842" fill="none" stroke-width="3"/>
+    <use xlink:href="#bar" y="4"/><use xlink:href="#bar" y="405"/><use xlink:href="#bar" y="773"/>
+    <g transform="translate(354 620)" stroke="url(#brass)" stroke-width="5" fill="none">
+      <circle r="104"/><circle r="96" stroke-width="2"/>
+      <path d="M-81 0Q-46-69 33-24L74-54Q51 0 74 54L33 24Q-46 69-81 0Z M-38-33Q-16-1-38 33M-7-31Q15 0-7 31M21-25Q40 0 21 25M-85 11h30"/>
+      <circle cx="-51" cy="-7" r="6"/>
+    </g>
+    <path d="M692 468l23 23v34l-23 23h-45l-20-23v-34l20-23Z" fill="url(#brass)" stroke="#271514" stroke-width="5"/>
+    <circle cx="662" cy="549" r="34" fill="none" stroke="#1c1110" stroke-width="21"/>
+    <circle cx="662" cy="547" r="34" fill="none" stroke="url(#brass)" stroke-width="14"/>
+    <path d="M670 541v65l-8 39-8-39v-65" fill="#b33323" stroke="#641b17" stroke-width="3"/>
+    <use xlink:href="#stud" x="662" y="548"/>
+  </g>
+</defs>
+<rect width="1440" height="900" fill="#100b0c"/>
+<use xlink:href="#leaf"/><use xlink:href="#leaf" transform="translate(1440 0) scale(-1 1)"/>
+</svg>

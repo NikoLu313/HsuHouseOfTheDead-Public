@@ -25,6 +25,7 @@ const BACK_WALL_Y := FLOOR_HORIZON + FLOOR_PROJECTION / (CAMERA_HOME.z - WALL_Z 
 
 var game
 var camera := Camera3D.new()
+var _projection_basis: Basis
 var _scenery := ShaderMaterial.new()
 var _column_ink := StandardMaterial3D.new()
 var _plinth_ink := ShaderMaterial.new()
@@ -33,33 +34,14 @@ var _actors: Dictionary = {}
 var _station_props: Array[Node3D] = []
 var _station := -1
 var _hurt_left := 0.0
+var motion := 2
+var _omen_start := -1.0
+const Scenery := preload("res://scripts/scenery_motion.gd")
+const PAPER_STAGES := Scenery.PAPER_STAGES
 
 # 將同一張繪景從定點投到立牆和地面。攝影機平移時，
 # 近處地磚會比遠處車廂移動得快，停靠時兩面則還原完整原畫。
-const PAINT_SHADER := """
-shader_type spatial;
-render_mode unshaded, cull_disabled, fog_disabled;
-uniform sampler2D artwork : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
-uniform vec3 eye;
-uniform vec3 forward_axis;
-uniform vec3 up_axis;
-uniform vec2 frame_span;
-uniform float brightness = 1.0;
-varying vec3 world_point;
-
-void vertex() {
-	world_point = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-
-void fragment() {
-	vec3 ray = world_point - eye;
-	float depth = max(dot(ray, forward_axis), 0.001);
-	vec2 uv = vec2(0.5) + vec2(ray.x, -dot(ray, up_axis)) / (depth * frame_span);
-	float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
-	vec3 ink = texture(artwork, uv).rgb;
-	ALBEDO = mix(vec3(0.011, 0.016, 0.018), ink, smoothstep(-0.001, 0.003, edge)) * brightness;
-}
-"""
+var scenery_time := 0.0
 
 # 石座及鑄鐵階梯斷面直接用世界單位繪製，近景仍保留邊角與粗礪顆粒。
 const PLINTH_SHADER := """
@@ -110,22 +92,24 @@ func _ready() -> void:
 	camera.far = 80.0
 	camera.position = CAMERA_HOME
 	camera.rotation.x = -deg_to_rad(PITCH)
+	_projection_basis = camera.basis
 	add_child(camera)
 	camera.make_current()
 	_build_set()
 	reset()
 
 
-func _build_set() -> void:
-	var projection := Shader.new()
-	projection.code = PAINT_SHADER
-	_scenery.shader = projection
+func _select_scenery(stage: int) -> void:
+	Scenery.select(_scenery, stage, true)
 	_scenery.set_shader_parameter("eye", CAMERA_HOME)
-	_scenery.set_shader_parameter("forward_axis", -camera.basis.z)
-	_scenery.set_shader_parameter("up_axis", camera.basis.y)
+	_scenery.set_shader_parameter("forward_axis", -_projection_basis.z)
+	_scenery.set_shader_parameter("up_axis", _projection_basis.y)
 	var span := 2.0 * tan(deg_to_rad(FIELD_OF_VIEW * 0.5))
 	_scenery.set_shader_parameter("frame_span", Vector2(span * ART_ASPECT, span))
 
+
+func _build_set() -> void:
+	_select_scenery(0)
 	var floor_mesh := PlaneMesh.new()
 	floor_mesh.size = Vector2(80, 32)
 	_mesh("PlatformFloor", floor_mesh, Vector3(0, 0, WALL_Z + 16.0), _scenery)
@@ -323,16 +307,22 @@ func _plaza_campaign_pose(enemy: Dictionary, leading_id: int) -> Transform3D:
 	var point := _plaza_entry(enemy, game.combat_time - enemy.entry_time)
 	if enemy.slot >= 0:
 		var contact_y := FLOOR_HORIZON + FLOOR_PROJECTION / (6.05 + EYE_DEPTH_OFFSET)
-		point = point.lerp(Vector2(0.185 + 0.21 * int(enemy.slot), contact_y), enemy.progress)
+		point = point.lerp(Vector2(0.185 + 0.21 * int(enemy.slot), contact_y), _visible_progress(enemy))
 	var depth := _depth_at_art_y(point.y)
 	if enemy.id == leading_id:
-		var remaining: float = game.seconds_left(enemy)
+		var remaining: float = (1.0 - _visible_progress(enemy)) * game.approach_seconds
 		var close_in := 1.0 - smoothstep(0.87, 5.0, remaining)
 		var lunge := 1.0 - smoothstep(0.13, 0.91, remaining)
 		depth -= 1.05 * close_in + 0.72 * lunge
 		point.x = lerpf(point.x, 0.5, close_in * 0.66)
 	var size := _ground_scale(depth, Campaign.STAGES[game.stage_index])
 	return Transform3D(Basis.from_scale(Vector3.ONE * size), _floor_point(point.x, depth))
+
+
+func _visible_progress(enemy: Dictionary) -> float:
+	if enemy.get("close_pressure", false):
+		return maxf(enemy.progress, 1.0 - game.KILL_HANDOFF_SECONDS / game.approach_seconds)
+	return enemy.progress
 
 
 func _horde_pose(enemy: Dictionary) -> Transform3D:
@@ -388,7 +378,7 @@ func _enemy_pose(enemy: Dictionary, leading_id: int) -> Transform3D:
 	var close_in := 0.0
 	var lunge := 0.0
 	if enemy.slot >= 0:
-		var progress := float(enemy.progress)
+		var progress := _visible_progress(enemy)
 		var lane := 0.17 + 0.22 * int(enemy.slot)
 		walk = 1.0 - pow(1.0 - progress, 1.65)
 		u = lerpf(rear_u, lane, smoothstep(0.0, 0.22, progress))
@@ -396,7 +386,7 @@ func _enemy_pose(enemy: Dictionary, leading_id: int) -> Transform3D:
 		distance = 1.0 / lerpf(1.0 / rear_distance, 1.0 / front_distance, walk)
 		if enemy.id == leading_id:
 			# 最先抵達的怪踏入鏡頭前，最後一步再撲近。其餘三張詞牌仍留在各自的走道。
-			var seconds_left: float = game.seconds_left(enemy)
+			var seconds_left: float = (1.0 - progress) * game.approach_seconds
 			close_in = 1.0 - smoothstep(0.87, 5.0, seconds_left)
 			lunge = 1.0 - smoothstep(0.13, 0.91, seconds_left)
 			distance -= (front_distance - 5.0) * close_in + 0.72 * lunge
@@ -412,7 +402,9 @@ func _enemy_pose(enemy: Dictionary, leading_id: int) -> Transform3D:
 func _pose_stage(station: int, pan: float, brightness: float) -> void:
 	if _station != station:
 		_station = station
-		_scenery.set_shader_parameter("artwork", Campaign.STAGES[station].picture)
+		_omen_start = -1.0
+		scenery_time = 0.0
+		_select_scenery(station)
 		for prop in _station_props:
 			prop.visible = station < 3
 	_scenery.set_shader_parameter("brightness", brightness)
@@ -421,7 +413,11 @@ func _pose_stage(station: int, pan: float, brightness: float) -> void:
 	var shake := _hurt_left / 0.26
 	camera.position = CAMERA_HOME + Vector3(pan + sin(_hurt_left * 61.0) * 0.068 * shake, shake * 0.022, 0)
 	camera.rotation_degrees = Vector3(-PITCH, -pan * 1.85, sin(_hurt_left * 45.0) * shake * 0.72)
-	camera.fov = FIELD_OF_VIEW - absf(pan) * 1.55
+	var view := get_viewport().get_visible_rect().size
+	var fov := FIELD_OF_VIEW - absf(pan) * 1.55
+	# 狹長視窗保留兩側的敵人，詞牌仍由同一台相機投影。
+	var fit := maxf(1.0, 1.45 * view.y / maxf(view.x, 1.0))
+	camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(fov * 0.5)) * fit)) if fit > 1.0 else fov
 
 
 func _travel(station: int, progress: float) -> void:
@@ -444,7 +440,7 @@ func _make_actor(kind: String, id: int) -> Node3D:
 
 func _sync_actors(delta: float) -> void:
 	var present := {}
-	var lead: Dictionary = game.nearest_enemy()
+	var lead: Dictionary = game.attacking_enemy()
 	var leading_id := int(lead.get("id", -1))
 	var follow := 1.0 - exp(-8.0 * delta)
 	for enemy in game.enemies:
@@ -455,8 +451,8 @@ func _sync_actors(delta: float) -> void:
 			_actors[id] = _make_actor(enemy.kind, id)
 			_actors[id].transform = pose
 		var actor: Creature = _actors[id]
-		# 車站未亮牌的怪物留在雨棚陰影裡。補位只改明暗，不額外縮放。
-		actor.in_shadow = _station < 3 and enemy.slot < 0
+		# 未亮牌的怪物留在雨棚或屋簷陰影裡。補位只改明暗，不額外縮放。
+		actor.in_shadow = enemy.slot < 0 and (_station < 3 or Campaign.STAGES[_station].id in PAPER_STAGES)
 		actor.face_right(pose.origin.x < 0.0)
 
 		actor.show()
@@ -464,7 +460,9 @@ func _sync_actors(delta: float) -> void:
 		var desired := actor.transform.interpolate_with(pose, follow)
 		actor.transform = _limit_actor_motion(actor.transform, desired, delta)
 		var lunge := smoothstep(0.85, 1.0, float(enemy.progress)) if game.horde else smoothstep(1.84, 2.21, actor.scale.y)
-		actor.pose_lunge(lunge)
+		# 只由即將造成傷害的那隻預告；計時、腳底和字牌錨點都由原本的路徑決定。
+		var seconds: float = game.seconds_left(enemy) if id == leading_id else INF
+		actor.pose_lunge(lunge, seconds)
 	for id in _actors.keys():
 		var actor: Creature = _actors[id]
 		var animate_delta := 0.0 if game.state == "defeat" else delta
@@ -480,6 +478,8 @@ func reset() -> void:
 		actor.queue_free()
 	_actors.clear()
 	_hurt_left = 0.0
+	scenery_time = 0.0
+	_omen_start = -1.0
 	_pose_stage(2, 0, 1.0)
 
 
@@ -492,7 +492,16 @@ func sync(delta: float) -> void:
 		_travel(station, clampf(float(game.travel_progress), 0, 1))
 	else:
 		_pose_stage(station, 0, 1.0)
+	# 進場就開始播放，與出題、首鍵及攻擊倒數分開計時。
+	if game.state in ["travel", "combat", "boss"]:
+		scenery_time += delta
+	var event := Scenery.omen_at(game.combat_time - _omen_start) if _omen_start >= 0.0 else 0.0
+	Scenery.advance(_scenery, motion, scenery_time, event)
 	_sync_actors(delta)
+
+
+func attack_visible(id: int) -> bool:
+	return _actors.has(id) and _actors[id].is_attacking()
 
 
 func marker_visible(id: int) -> bool:
@@ -518,9 +527,14 @@ func face_rect(id: int, minimum_scale: float = 1.5) -> Rect2:
 
 
 func struck(id: int, eliminated: bool) -> void:
+	if eliminated and not game.horde and motion == 2 and _hurt_left <= 0.0:
+		var district := PAPER_STAGES.find(Campaign.STAGES[game.stage_index].id)
+		if district >= 0 and game.stage_kills == [4, 5, 7][district]:
+			_omen_start = game.combat_time
 	if _actors.has(id):
 		_actors[id].strike(eliminated)
 
 
 func hurt() -> void:
+	_omen_start = -1.0
 	_hurt_left = 0.26

@@ -67,6 +67,8 @@ func check_alert() -> void:
 	m.set_process(false)
 	m._start_horde(6)
 	m._process(2.0)
+	# 模擬兩秒進場不會推動音訊執行緒，先讓進場提示播完再測增援提示。
+	await wait_for_cue(m.audio.announcement)
 	var g = m.game
 	var alert = m.get_node("%HordeAlert")
 	g.horde.begin_burst(g.combat_time)
@@ -87,8 +89,18 @@ func check_alert() -> void:
 	check(g.recorder.snapshot().arrivals == 6 and g.horde.burst_left == 0, "Incomplete burst")
 	m._process(0.6)
 	check(not alert.visible, "Alert stuck or restarted for each enemy")
-	await create_timer(0.5).timeout
-	m.free()
+	await wait_for_cue(m.audio.announcement)
+	await wait_for_cue(m.audio.feedback)
+	m.queue_free()
+	await process_frame
+	await create_timer(0.25).timeout
+
+
+func wait_for_cue(player: AudioStreamPlayer) -> void:
+	var deadline := Time.get_ticks_msec() + 4000
+	while player.playing and Time.get_ticks_msec() < deadline:
+		await process_frame
+	check(not player.playing, "Audio playback did not finish before teardown")
 
 
 func run() -> void:

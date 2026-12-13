@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="320" viewBox="0 0 960 160">
+  <rect width="960" height="160" fill="#000"/>
+  <!-- The cord and its short ties stay on the original canvas. -->
+  <g stroke-linejoin="round" stroke-width="4">
+    <path fill="#f00" stroke="#f00" d="M0 90 L10 40 L15 43 L25 52 L30 48 L27 67 L21 118 L16 113 L10 109 L2 106 L0 112 Z"/>
+    <path fill="#f00" stroke="#f00" d="M85 81 L93 86 L97 84 L91 135 L86 129 L82 128 L76 131 Z"/>
+    <path fill="#0f0" stroke="#0f0" d="M100 91 L106 94 L111 88 L105 141 L101 137 L95 135 L93 138 Z"/>
+    <path fill="#00f" stroke="#00f" d="M114 100 L120 105 L126 100 L119 148 L114 144 L107 143 Z"/>
+    <path fill="#f00" stroke="#f00" d="M824 48 L828 54 L831 48 L842 42 L849 87 L845 86 L838 91 L833 94 L830 100 Z"/>
+    <path fill="#0f0" stroke="#0f0" d="M853 30 L858 29 L862 33 L866 26 L879 18 L888 75 L884 73 L877 75 L874 79 L870 79 L869 82 L863 85 L862 89 Z"/>
+    <path fill="#00f" stroke="#00f" d="M894 8 L901 8 L910 1 L913 2 L923 52 L916 53 L909 56 L902 65 Z"/>
+  </g>
+</svg>

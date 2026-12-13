@@ -3,16 +3,79 @@ extends SceneTree
 const Game := preload("res://scripts/level_game.gd")
 const TRIALS := 96
 const KEY_RATES := [1.1, 1.35, 1.6, 1.9, 2.25, 2.7]
+const PAPER_INTERVALS := {"paper-ferry": 3.2, "paper-alley": 2.8, "paper-shrine": 2.5}
 
 
 func _initialize() -> void:
 	call_deferred("run")
 
 
+func check_paper_waves(stage: int) -> String:
+	var place: Dictionary = Game.STAGES[stage]
+	var interval: float = PAPER_INTERVALS[place.id]
+	var game := Game.new()
+	var previous_pair := []
+	seed(317 + stage)
+	for trial in 6:
+		# 同一局遊戲連玩，等最後一隻抵達再清場，核對每隻的出場時間與方向。
+		var label := "%s replay %d: " % [place.code, trial + 1]
+		game.start(stage)
+		game.advance(2.5)
+		game.advance(2 * interval + 0.36 + Game.WALK_IN_TIME - game.combat_time + 0.01)
+		if game.enemies.size() != 10 or place.kinds.size() != 4:
+			return label + "Expected ten enemies of four kinds"
+		var opening := {}
+		for i in game.enemies.size():
+			var enemy: Dictionary = game.enemies[i]
+			var expected_time: float = floori(i / 4.0) * interval + (i % 4) * 0.36
+			if not is_equal_approx(enemy.entry_time, expected_time) or enemy.side != (-1 if i % 2 == 0 else 1):
+				return label + "Wrong arrival time or side at #%d" % enemy.id
+			if enemy.kind not in place.kinds or (i > 0 and enemy.kind == game.enemies[i - 1].kind):
+				return label + "Wrong or consecutive kind at #%d" % enemy.id
+			if i < 4:
+				opening[enemy.kind] = enemy.side
+			elif i < 8:
+				if enemy.kind != game.enemies[(i + 1) % 4].kind or opening[enemy.kind] == enemy.side:
+					return label + "Second group did not switch sides at #%d" % enemy.id
+			elif enemy.kind in previous_pair:
+				return label + "Repeated previous closing pair member " + enemy.kind
+		if opening.size() != 4:
+			return label + "Incomplete opening roster"
+		previous_pair = [game.enemies[8].kind, game.enemies[9].kind]
+		for remaining in range(10, 0, -1):
+			var keys := {}
+			var visible := 0
+			for enemy in game.enemies:
+				if enemy.slot < 0:
+					continue
+				visible += 1
+				for key in enemy.first_keys:
+					if keys.has(key) or game.nearest_enemy(key).get("id") != enemy.id:
+						return label + "Conflicting first key " + key
+					keys[key] = true
+			var target := game.suggested_target()
+			if target.is_empty() or visible != mini(4, remaining):
+				return label + "Wrong front row with %d remaining" % remaining
+			for character in target.word.length():
+				for key in game.keys():
+					if not game.press(key):
+						return label + "Input rejected for " + target.word
+		if game.state != "boss" or game.stage_kills != 10 or game.hp != 3:
+			return label + "Did not reach the boss at full health"
+	print(place.code, " | six replays: 4+4+2, swapped flanks, alternating pairs and unique opening keys")
+	return ""
+
+
 func run() -> void:
 	print("Horde simulation, 96 decks per speed. Each pair is clears/96 and mean HP lost.")
 	print("Stage | ", KEY_RATES, " physical keys/s, plus reading time")
 	for stage in Game.Campaign.FINAL_STAGE:
+		if Game.STAGES[stage].id in PAPER_INTERVALS:
+			var error := check_paper_waves(stage)
+			if not error.is_empty():
+				push_error(error)
+				quit(1)
+				return
 		var results := PackedStringArray()
 		for rate: float in KEY_RATES:
 			var clears := 0

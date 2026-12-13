@@ -2,7 +2,7 @@ extends SceneTree
 
 const Campaign := preload("res://scripts/campaign.gd")
 const MainScene := preload("res://scenes/main.tscn")
-const ENTRIES := {"platform": "train", "gate": "carriage", "wharf": "submarine"}
+const ENTRIES := {"platform": "train", "gate": "carriage", "wharf": "submarine", "paper-ferry": "ferry"}
 
 var main
 var failures := 0
@@ -14,7 +14,7 @@ func _initialize() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture="):
 			capture_path = arg.trim_prefix("--capture=")
-			sheet = Image.create_empty(960, 800, false, Image.FORMAT_RGB8)
+			sheet = Image.create_empty(320 * ENTRIES.size(), 800, false, Image.FORMAT_RGB8)
 	run.call_deferred()
 
 
