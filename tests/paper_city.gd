@@ -112,7 +112,7 @@ func district(index: int, hp: int) -> void:
 		return
 	check(game.hp == hp and main.run_point.stage == MAPS[index], "Arrival changed health or checkpoint")
 	check(scenery.get_shader_parameter("district") == index and is_zero_approx(scenery.get_shader_parameter("omen")), "Previous background leaked")
-	tick(1.81)
+	tick(game.travel_duration + 0.01)
 	tick(game.spawn_times.back() + Model.WALK_IN_TIME + 0.1)
 	check(is_equal_approx(scenery.get_shader_parameter("movement"), 0.5 * motion), "Motion setting did not reach stage")
 	for n in Model.WAVE_SIZE:
@@ -159,7 +159,7 @@ func story(hp: int) -> void:
 	for index in MAPS.size():
 		district(index, hp)
 		if failures: return
-	tick(1.81)
+	tick(game.travel_duration + 0.01)
 	check(game.final_encounter and game.boss_id == "type_picker" and game.kills == 132 and game.hp == hp, "Lost progress entering printshop")
 	check(portrait.material.shader == BossMotion.shader_for("type_picker") and scenery.get_shader_parameter("district") == -1, "Paper artwork leaked into printshop")
 	record("printshop")
@@ -192,21 +192,20 @@ func timeout_and_retry(index: int) -> void:
 func threats() -> void:
 	for id in MAPS:
 		main._start_level(Campaign.stage_for_id(id), true)
-		tick(1.81)
+		tick(game.travel_duration + 0.01)
 		tick(8.0)
 		var lead := game.nearest_enemy()
 		var actor = main.world._actors[lead.id]
-		var art: Dictionary = Campaign.MOBS[lead.kind]
+		var sheet := Campaign.mob_sheet(lead.kind)
 		for kind in Campaign.STAGES[game.stage_index].kinds:
-			var mob: Dictionary = Campaign.MOBS[kind]
-			check(mob.threat.get_size() == Vector2(352,176), "Missing attack pair " + kind)
+			check(Campaign.mob_sheet(kind).get_size() == Vector2(2288,352), "Missing attack atlas " + kind)
 		tick(game.seconds_left(lead) - 1.1)
-		check(actor._figure.texture == art.threat and actor._figure.frame == 0, "No windup")
+		check(actor._figure.texture == sheet and actor._figure.frame == 12, "No windup")
 		check(main.plates[lead.id].theme_type_variation == &"WarningPlate", "No attack key indication")
 		for enemy in game.enemies:
 			var other = main.world._actors[enemy.id]
 			if enemy.id != lead.id:
-				check(other._figure.hframes == 5, "Non-leader warned")
+				check(other._figure.frame < 12, "Non-leader warned")
 			check(other.in_shadow == (enemy.slot < 0), "Rear contrast did not match visible cards")
 		var anchor: Vector3 = actor.marker_position()
 		game.pause()
@@ -221,19 +220,19 @@ func threats() -> void:
 		check(is_equal_approx(game.seconds_left(lead), 1.1), "Changing motion advanced the attack")
 		game.resume()
 		tick(0.91)
-		check(actor._figure.texture == art.threat and actor._figure.frame == 1, "No attack")
+		check(actor._figure.texture == sheet and actor._figure.frame == 15, "No attack")
 		# 專屬圖不改詞牌基準。撲擊時本來就有垂直位移。
 		check(is_equal_approx(actor.marker_position().x, anchor.x), "Attack moved label sideways")
 		for k in game.keys_for_enemy(lead):
 			check(game.press(k), "Could not counterattack")
-		check(actor._figure.texture == art.sheet and actor._figure.frame == 3, "Attack was not interrupted")
+		check(actor._figure.texture == sheet and actor._figure.frame == 18, "Attack was not interrupted")
 		tick(0.09)
 		var face: Rect2 = main.world.face_rect(lead.id, 0.0)
 		for plate in main.plates.values():
 			check(not face.intersects(plate.get_rect()), "Another plate hid the recoiling face")
 		tick(0.21)
 		check(main.plates[lead.id].theme_type_variation == &"LockedPlate", "Attack color remained after interrupt")
-		check(game.hp == 3 and not actor.dying and actor._figure.frame < 3, "Stagger did not return to walk")
+		check(game.hp == 3 and not actor.dying and actor._figure.frame in range(4, 12), "Stagger did not return to walk")
 
 
 func run() -> void:

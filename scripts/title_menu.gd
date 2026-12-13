@@ -7,10 +7,12 @@ signal horde_requested(stage: int)
 signal exit_requested()
 
 const LevelGame := preload("res://scripts/level_game.gd")
+const ENGLISH_TITLE := "Hsu’s House of the Dead"
 const HordeCard := preload("res://scenes/horde_card.tscn")
 const HORDE_KEYS := [KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6, KEY_7, KEY_8, KEY_9, KEY_0, KEY_MINUS, KEY_EQUAL]
 var has_checkpoint := false
 var last_horde_stage := 0
+var _hard_column := 1
 @onready var _navigation_text: String = %NavigationHint.text
 
 
@@ -22,6 +24,7 @@ func _ready() -> void:
 		caption.offset_left = -95.0
 		caption.offset_right = -15.0
 	%ChapterName.text = " ／ ".join(LevelGame.Campaign.WORLDS.slice(0, -1))
+	%BrandTitle.accessibility_name = "%s　%s" % [ProjectSettings.get_setting("application/config/name"), ENGLISH_TITLE]
 	%Version.text = "v%s" % ProjectSettings.get_setting("application/config/version")
 	%StartGame.pressed.connect(_new_campaign)
 	%ConfirmNew.confirmed.connect(start_requested.emit)
@@ -44,7 +47,7 @@ func _ready() -> void:
 	for stage in LevelGame.Campaign.FINAL_STAGE:
 		var place: Dictionary = LevelGame.STAGES[stage]
 		var card: Button = HordeCard.instantiate()
-		# 900 × 550 視窗需同時容納四排縮圖和底部操作提示。
+		# 900 × 550 視窗需同時容納四排縮圖、困難入口和底部操作提示。
 		card.custom_minimum_size.y = 78
 		card.get_node("Preview").texture = place.picture
 		card.get_node("Caption").text = "%s　%s" % [place.code, place.name]
@@ -54,6 +57,9 @@ func _ready() -> void:
 		card.accessibility_name = "%s %s" % [place.code, place.name]
 		card.pressed.connect(horde_requested.emit.bind(stage))
 		%HordeChoices.add_child(card)
+	%HordeHard.get_node("Preview").texture = LevelGame.STAGES[LevelGame.Campaign.FINAL_STAGE].picture
+	%HordeHard.accessibility_name = "%s　%s　H" % [%HordeHard.get_node("Caption").text, %HordeHard.get_node("Detail").text]
+	%HordeHard.pressed.connect(horde_requested.emit.bind(LevelGame.Campaign.FINAL_STAGE))
 	%HowTo.pressed.connect(open_guide)
 	%GalleryButton.pressed.connect(open_gallery)
 	%Gallery.closed.connect(_close_book.bind(%Gallery, %GalleryButton))
@@ -69,14 +75,17 @@ func _fit_poster() -> void:
 	$Artwork.offset_left = maxf(0.0, size.x - size.y * 2.0)
 	# 字型行高依平台而異。先收標題與留白，七列中英按鈕、鍵盤提示保留原字級。
 	var room := clampf((size.y - 550.0) / 90.0, 0.0, 1.0)
-	%BrandTitle.add_theme_font_size_override("font_size", roundi(lerpf(62, 84, room)))
-	%BrandEnglish.add_theme_font_size_override("font_size", roundi(lerpf(24, 31, room)))
+	var height := roundf(lerpf(98.0, 154.0, room))
+	%BrandTitle.custom_minimum_size = Vector2(ceilf(height * %BrandTitle.texture.get_size().aspect()), height)
 	$Poster/RuleSpace.add_theme_constant_override("margin_top", roundi(lerpf(6, 11, room)))
 	$Poster/RuleSpace.add_theme_constant_override("margin_bottom", roundi(lerpf(4, 8, room)))
 	$Poster/OptionsSpace.custom_minimum_size.y = roundf(lerpf(8, 19, room))
 	%MenuOptions.add_theme_constant_override("separation", roundi(lerpf(2, 4, room)))
 	$Poster/HintSpace.custom_minimum_size.y = roundf(lerpf(7, 12, room))
 	$HowToPanel/Center/Sheet/Content.add_theme_constant_override("separation", roundi(lerpf(3, 9, room)))
+	%HordePicker/Sheet/Content.add_theme_constant_override("separation", roundi(lerpf(5, 8, room)))
+	%HordeChoices.add_theme_constant_override("v_separation", roundi(lerpf(6, 10, room)))
+	%HordeHard.custom_minimum_size.y = roundf(lerpf(46, 56, room))
 
 
 func _build_keyboard() -> void:
@@ -115,7 +124,7 @@ func _build_keyboard() -> void:
 
 
 func english_title() -> String:
-	return %BrandEnglish.text
+	return ENGLISH_TITLE
 
 
 func _new_campaign() -> void:
@@ -153,11 +162,18 @@ func open_boss_picker() -> void:
 func open_horde_picker() -> void:
 	$Poster.hide()
 	%HordePicker.show()
-	%HordeChoices.get_child(last_horde_stage).grab_focus()
+	if last_horde_stage == LevelGame.Campaign.FINAL_STAGE:
+		%HordeHard.grab_focus()
+	else:
+		%HordeChoices.get_child(last_horde_stage).grab_focus()
 
 
 func _picker_key(key: int, grid: GridContainer, back: Button) -> bool:
 	var choices := grid.get_children()
+	var regular := choices.size()
+	var horde := grid == %HordeChoices
+	if horde:
+		choices.append(%HordeHard)
 	var focused := get_viewport().gui_get_focus_owner()
 	var pos := choices.find(focused)
 	var columns := grid.columns
@@ -176,11 +192,19 @@ func _picker_key(key: int, grid: GridContainer, back: Button) -> bool:
 				else:
 					back.grab_focus()
 		KEY_UP, KEY_DOWN:
-			if pos < 0:
-				choices[0 if key == KEY_DOWN else choices.size() - columns].grab_focus()
+			if horde and focused == %HordeHard:
+				if key == KEY_UP:
+					choices[regular - columns + _hard_column].grab_focus()
+				else:
+					back.grab_focus()
+			elif pos < 0:
+				choices[0 if key == KEY_DOWN else (-1 if horde else -columns)].grab_focus()
 			else:
 				var next := pos + (-columns if key == KEY_UP else columns)
-				if next < 0 or next >= choices.size():
+				if horde and next >= regular:
+					_hard_column = pos % columns
+					%HordeHard.grab_focus()
+				elif next < 0 or next >= regular:
 					back.grab_focus()
 				else:
 					choices[next].grab_focus()
@@ -208,6 +232,9 @@ func _close_book(book: Control, button: Button) -> void:
 
 func handle_key(key: int) -> bool:
 	if %HordePicker.visible:
+		if key == KEY_H:
+			%HordeHard.pressed.emit()
+			return true
 		if key >= KEY_KP_0 and key <= KEY_KP_9:
 			key = KEY_0 + (key - KEY_KP_0)
 		var stage := HORDE_KEYS.find(key)

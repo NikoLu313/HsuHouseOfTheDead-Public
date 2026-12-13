@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/title_menu.gd" id="Menu"]
 [ext_resource type="Texture2D" path="res://assets/title/station_master.jpg" id="Artwork"]
+[ext_resource type="Texture2D" path="res://assets/title/hsu_title_brush.png" id="Brush"]
 
 [ext_resource type="PackedScene" path="res://scenes/gallery.tscn" id="GalleryScene"]
 [ext_resource type="PackedScene" path="res://scenes/menu_caption.tscn" id="MenuCaption"]
@@ -10,16 +11,25 @@
 font_names = PackedStringArray("Noto Serif TC", "Source Han Serif TC", "PMingLiU", "Songti TC", "MingLiU")
 font_weight = 900
 
-[sub_resource type="FontVariation" id="Wordmark"]
-base_font = SubResource("Song")
-variation_embolden = 0.05
-variation_transform = Transform2D(1, 0, -0.11, 1, 0, 0)
-spacing_glyph = -3
+[sub_resource type="AtlasTexture" id="Wordmark"]
+atlas = ExtResource("Brush")
+region = Rect2(96, 0, 1980, 724)
 
-[sub_resource type="SystemFont" id="EnglishDisplay"]
-font_names = PackedStringArray("Times New Roman", "Georgia", "Liberation Serif")
-font_weight = 700
-font_italic = true
+[sub_resource type="Shader" id="BrushInk"]
+code = "shader_type canvas_item;
+render_mode unshaded, blend_premul_alpha;
+
+// 原圖深色底只作為筆畫的留白，讓標題下方的車站背景透出。
+void fragment() {
+	vec3 ink = COLOR.rgb;
+	float peak = max(ink.r, max(ink.g, ink.b));
+	float mask = smoothstep(0.035, 0.10, peak);
+	COLOR = vec4(ink, min(1.0, peak * 1.1)) * mask * COLOR.a;
+}
+"
+
+[sub_resource type="ShaderMaterial" id="BrushMaterial"]
+shader = SubResource("BrushInk")
 
 [sub_resource type="SystemFont" id="InterfaceFont"]
 font_names = PackedStringArray("Microsoft JhengHei UI", "Noto Sans TC", "PingFang TC", "Noto Sans CJK TC")
@@ -89,6 +99,23 @@ bg_color = Color(0.083, 0.065, 0.079, 0.99)
 border_width_top = 3
 border_width_bottom = 1
 border_color = Color(0.83, 0.28, 0.22, 1)
+
+[sub_resource type="StyleBoxFlat" id="HardLane"]
+bg_color = Color(0.275, 0.105, 0.115, 1)
+border_width_left = 3
+border_color = Color(0.87, 0.31, 0.23, 1)
+
+[sub_resource type="StyleBoxFlat" id="HardKey"]
+bg_color = Color(0.055, 0.034, 0.044, 0.9)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.94, 0.76, 0.56, 0.83)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_left = 3
+corner_radius_bottom_right = 3
 
 [sub_resource type="Theme" id="MenuTheme"]
 default_font = SubResource("InterfaceFont")
@@ -186,29 +213,17 @@ unique_name_in_owner = true
 layout_mode = 2
 theme_override_font_sizes/font_size = 15
 
-[node name="BrandTitle" type="Label" parent="Poster"]
+[node name="BrandTitle" type="TextureRect" parent="Poster"]
 unique_name_in_owner = true
+material = SubResource("BrushMaterial")
+texture_filter = 4
+custom_minimum_size = Vector2(421, 154)
 layout_mode = 2
-theme_override_colors/font_color = Color(0.98, 0.935, 0.81, 1)
-theme_override_colors/font_shadow_color = Color(0.47, 0.065, 0.10, 1)
-theme_override_colors/font_outline_color = Color(0.21, 0.075, 0.08, 1)
-theme_override_constants/shadow_offset_x = 4
-theme_override_constants/shadow_offset_y = 5
-theme_override_constants/outline_size = 2
-theme_override_fonts/font = SubResource("Wordmark")
-theme_override_font_sizes/font_size = 84
-text = "許氏鬼屋"
-
-[node name="BrandEnglish" type="Label" parent="Poster"]
-unique_name_in_owner = true
-layout_mode = 2
-theme_override_colors/font_color = Color(0.99, 0.75, 0.625, 1)
-theme_override_colors/font_shadow_color = Color(0.15, 0.055, 0.06, 1)
-theme_override_constants/shadow_offset_x = 2
-theme_override_constants/shadow_offset_y = 2
-theme_override_fonts/font = SubResource("EnglishDisplay")
-theme_override_font_sizes/font_size = 31
-text = "Hsu’s House of the Dead"
+size_flags_horizontal = 0
+mouse_filter = 2
+texture = SubResource("Wordmark")
+expand_mode = 1
+stretch_mode = 4
 
 [node name="RuleSpace" type="MarginContainer" parent="Poster"]
 layout_mode = 2
@@ -329,12 +344,28 @@ custom_minimum_size = Vector2(0, 12)
 layout_mode = 2
 mouse_filter = 2
 
-[node name="NavigationHint" type="Label" parent="Poster"]
+[node name="Shortcuts" type="HBoxContainer" parent="Poster"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="NavigationHint" type="Label" parent="Poster/Shortcuts"]
 unique_name_in_owner = true
 layout_mode = 2
+size_flags_vertical = 4
 theme_override_colors/font_color = Color(0.85, 0.80, 0.71, 1)
 theme_override_font_sizes/font_size = 14
 text = "↑ ↓　選擇　　Enter　確認　　F11　全螢幕"
+
+[node name="CampaignHistory" type="Button" parent="Poster/Shortcuts"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(1, 0.76, 0.44, 1)
+theme_override_font_sizes/font_size = 14
+text = "正篇戰報　F2"
+flat = true
 
 [node name="HowToPanel" type="Control" parent="."]
 unique_name_in_owner = true
@@ -437,9 +468,9 @@ color = Color(0.036, 0.018, 0.031, 0.53)
 [node name="Sheet" type="PanelContainer" parent="HordePicker"]
 layout_mode = 1
 anchor_left = 0.096
-anchor_top = 0.052
+anchor_top = 0.03
 anchor_right = 0.904
-anchor_bottom = 0.948
+anchor_bottom = 0.97
 theme_override_styles/panel = SubResource("Instructions")
 
 [node name="Content" type="VBoxContainer" parent="HordePicker/Sheet"]
@@ -476,8 +507,61 @@ columns = 3
 theme_override_constants/h_separation = 12
 theme_override_constants/v_separation = 10
 
+[node name="HordeHard" type="Button" parent="HordePicker/Sheet/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 56)
+mouse_default_cursor_shape = 2
+theme_override_styles/normal = SubResource("HardLane")
+
+[node name="Preview" type="TextureRect" parent="HordePicker/Sheet/Content/HordeHard"]
+layout_mode = 1
+anchor_bottom = 1.0
+offset_left = 5.0
+offset_top = 3.0
+offset_right = 139.0
+offset_bottom = -3.0
+mouse_filter = 2
+expand_mode = 1
+stretch_mode = 6
+
+[node name="Key" type="Label" parent="HordePicker/Sheet/Content/HordeHard"]
+layout_mode = 1
+anchor_top = 0.5
+anchor_bottom = 0.5
+offset_left = 11.0
+offset_top = -14.0
+offset_right = 39.0
+offset_bottom = 14.0
+mouse_filter = 2
+theme_override_styles/normal = SubResource("HardKey")
+theme_override_colors/font_color = Color(1, 0.84, 0.61, 1)
+horizontal_alignment = 1
+vertical_alignment = 1
+text = "H"
+
+[node name="Caption" type="Label" parent="HordePicker/Sheet/Content/HordeHard"]
+layout_mode = 1
+anchor_bottom = 1.0
+offset_left = 157.0
+mouse_filter = 2
+theme_override_font_sizes/font_size = 22
+vertical_alignment = 1
+text = "無字印刷所　困難"
+
+[node name="Detail" type="Label" parent="HordePicker/Sheet/Content/HordeHard"]
+layout_mode = 1
+anchor_left = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_right = -18.0
+grow_horizontal = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(1, 0.81, 0.57, 1)
+vertical_alignment = 1
+text = "全 15 名 BOSS　／　全員快攻"
+
 [node name="Hint" type="Label" parent="HordePicker/Sheet/Content"]
-text = "方向鍵　選關　　　Enter　開始　　　1–9、0、-、=　直接進入"
+text = "方向鍵　選關　　　Enter　開始　　　1–9、0、-、=　一般　　　H　困難"
 horizontal_alignment = 1
 theme_override_colors/font_color = Color(0.85, 0.77, 0.67, 1)
 theme_override_font_sizes/font_size = 16

@@ -53,7 +53,7 @@ func check_persistence() -> void:
 	check(loaded.entries[0].timeline[0].hits == 1 and loaded.entries[0].select_seconds == 3.25, "Lost metrics")
 	check(loaded.entries[0].timeline[0].measured_rate == 2.1, "Lost historical typing speed")
 	var invalid := sample(2)
-	invalid.stage = Campaign.FINAL_STAGE
+	invalid.stage = Campaign.STAGES.size()
 	var saved := FileAccess.get_sha256(path)
 	check(not loaded.append(invalid) and FileAccess.get_sha256(path) == saved, "Invalid stage was saved")
 	check(history.append(sample(3)), "Independent writer failed")
@@ -72,6 +72,13 @@ func check_persistence() -> void:
 		check(loaded.entries[3].stage == 3 and loaded.entries[3].version == "0.5.7", "Legacy map changed")
 	else:
 		check(false, "Could not reload mixed history")
+	var hard := sample(15)
+	hard.stage = Campaign.stage_for_id("printshop")
+	hard.version = ProjectSettings.get_setting("application/config/version")
+	check(history.append(hard), "Printshop was rejected")
+	loaded.load_history(path)
+	check(loaded.entries.size() >= 2 and loaded.entries[0].stage == Campaign.FINAL_STAGE
+		and loaded.entries[1].stage == 11, "Printshop changed the map indexes")
 
 
 func detailed_sample() -> Dictionary:

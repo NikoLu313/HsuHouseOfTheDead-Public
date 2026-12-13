@@ -13,6 +13,7 @@ uniform float breath;
 uniform float intro;
 uniform sampler2D inscription : source_color, filter_linear, repeat_disable;
 uniform sampler2D paper_piece : filter_linear, repeat_disable;
+uniform sampler2D screen_fibres : filter_linear, repeat_disable;
 const vec2 PAPER_SIZE = vec2(1672.0, 941.0);
 
 float spot(vec2 p, vec2 center, vec2 radii) {
@@ -20,10 +21,23 @@ float spot(vec2 p, vec2 center, vec2 radii) {
 	return exp(-dot(q, q));
 }
 
-float cut(vec2 p, vec2 a, vec2 b) {
-	vec2 ab = b - a;
-	vec2 d = p - a - ab * clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0);
-	return 1.0 - smoothstep(0.0005, 0.0027, length(d));
+// 裂口固定在屏風紙上，手影伸縮時不跟動。光從破口內部透出，紙毛和捲邊截住餘光。
+vec3 torn_screen(vec2 pixel, vec3 ink) {
+	vec2 p = (pixel - vec2(496.0, 208.0)) / vec2(464.0, 388.0);
+	if (damage <= 0.0 || any(lessThan(p, vec2(0.0))) || any(greaterThan(p, vec2(1.0)))) {
+		return ink;
+	}
+	vec3 fibre = texture(screen_fibres, p).rgb;
+	float opacity = fibre.r;
+	if (opacity < 0.01) {
+		return ink;
+	}
+	float at = 4.0 * fibre.b / opacity;
+	float open = smoothstep(at, at + 0.19, damage);
+	float warmth = clamp(fibre.g / opacity, 0.0, 1.0);
+	vec3 edge = mix(vec3(0.105, 0.052, 0.027), vec3(0.90, 0.49, 0.20), smoothstep(0.0, 0.58, warmth));
+	vec3 lamp = mix(edge, vec3(1.0, 0.91, 0.65), smoothstep(0.49, 1.0, warmth));
+	return mix(ink, lamp, opacity * open);
 }
 
 float knuckle(vec2 p, vec2 a, vec2 b, float r) {
@@ -146,14 +160,6 @@ void fragment() {
 		// 保留原本燈芯的明暗與破紙效果。剪刀在取色後單獨轉動。
 		glow += ember * spot(p,vec2(0.576, 0.56),vec2(0.087, 0.16)) * (0.12 + 0.075*sin(t*6.0) + 0.04*sin(t*10.7)) * wind;
 		glow += ember * spot(p,vec2(0.577,0.58),vec2(0.075,0.10)) * (0.12 + 0.04 * breath + 0.18 * warning);
-		for (int i=0; i<4; i++) {
-			vec2 slit = vec2(0.32+0.071*float(i),0.56-0.061*float(i));
-			vec2 tear = slit + vec2(0.018,-0.071);
-			float edge = cut(p,slit,tear) + cut(p,tear,tear+vec2(-0.004,-0.046));
-			float strength = clamp(damage - float(i), 0.0, 1.0);
-			glow += vec3(0.81,0.50,0.22) * edge * strength;
-			glow += vec3(0.17,0.085,0.024) * spot(p, tear, vec2(0.018,0.056)) * strength;
-		}
 	} else {
 		// 轎腳逐對承重，四角依照左右交替下沉，紙足尖固定在原地。
 		float a = clamp(damage,0.0,1.0) + clamp(damage-2.0,0.0,1.0);
@@ -203,5 +209,9 @@ void fragment() {
 		vec3 screen = mix(left, right, blend);
 		ink = mix(mix(ink, screen, rest), texture(TEXTURE, from / PAPER_SIZE).rgb, blade);
 	}
-	COLOR = vec4(ink * light + glow + vec3(0.24,0.13,0.048) * recoil,1.0) * tint;
+	vec3 paint = ink * light + glow;
+	if (role == 1) {
+		paint = torn_screen(p * PAPER_SIZE, paint);
+	}
+	COLOR = vec4(paint + vec3(0.24,0.13,0.048) * recoil,1.0) * tint;
 }

@@ -3,6 +3,7 @@ extends Control
 signal closed()
 signal motion_requested(mode: int)
 signal stage_selected(stage: int)
+signal ending_requested()
 const Campaign := preload("res://scripts/campaign.gd")
 const Scenery := preload("res://scripts/scenery_motion.gd")
 const SCENE_HINTS := {
@@ -26,13 +27,14 @@ const WORD_END := BossMotion.PREVIEW_WORD
 const BITE_END := WORD_END + LevelGame.BOSS_BITE_TIME
 const CYCLE := BITE_END + LevelGame.BOSS_HURT_TIME
 var boss_motion := BossMotion.new()
-const WALK_FRAMES := [0, 1, 2, 1, 0, 1, 2, 1, 3, 3, 4, 4]
-const PAPER_FRAMES := [0, 1, 2, 1, 0, 1, 2, 1, 5, 5, 5, 6, 6, 3, 3, 4, 4]
+const Creature := preload("res://scripts/station_creature.gd")
 
 var stage := 0
 var entry := 0
 var elapsed := 0.0
-var atlas := AtlasTexture.new()
+var creature: Creature
+var studio: SubViewport
+var camera: Camera3D
 var entries: Array[Dictionary] = []
 var hint_fade: Tween
 var scenery := Scenery.preview()
@@ -43,10 +45,12 @@ var _skip_frame := false
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	resized.connect(_fit_book)
+	visibility_changed.connect(_update_studio)
 	_fit_book()
 	%Page.gui_input.connect(_on_art_input)
 	%ZoomView.gui_input.connect(_on_art_input)
 	%Return.pressed.connect(closed.emit)
+	%EndingReplay.pressed.connect(_request_ending)
 	%Motion.pressed.connect(_cycle_motion)
 	%Previous.pressed.connect(_turn.bind(-1))
 	%Next.pressed.connect(_turn.bind(1))
@@ -57,7 +61,7 @@ func _ready() -> void:
 
 
 func _fit_book() -> void:
-	# 保留紙城六個項目與翻頁列，短視窗優先讓出圖片高度。
+	# 保留七個項目與翻頁列，短視窗優先讓出圖片高度。
 	var compact := size.y < 620.0
 	for side in ["margin_top", "margin_bottom"]:
 		$Margin.add_theme_constant_override(side, 5 if compact else 12)
@@ -66,10 +70,56 @@ func _fit_book() -> void:
 	$Margin/Book/Spread/Sidebar.add_theme_constant_override("separation", 2 if compact else 5)
 
 
+func _update_studio() -> void:
+	if studio:
+		# 等材質被看到才更新會讓剛翻到的第一幀空白，離開角色頁就停畫。
+		var active: bool = is_visible_in_tree() and %Actor.visible
+		studio.render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+
+
+# 設定集與實戰共用同一名 3D 演員。
+func _display_creature(id: String) -> void:
+	if studio == null:
+		studio = SubViewport.new()
+		studio.size = Vector2i(528, 528)
+		studio.own_world_3d = true
+		studio.transparent_bg = true
+		add_child(studio)
+		camera = Camera3D.new()
+		camera.set_orthogonal(2.56, 0.1, 10.0)
+		studio.add_child(camera)
+	creature = Creature.new()
+	studio.add_child(creature)
+	creature.setup(id, 0)
+	creature.face_right(id != "porter")
+	camera.size = 2.56
+	camera.position = Vector3(0, 1.08, 4)
+	if Campaign.WALKING_BOSSES.has(id):
+		# 快攻首領身高 2.25。以整格原畫留邊，展翼、伸手與倒地都不另裁切。
+		var figure: Sprite3D = creature._figure
+		var cell := figure.texture.get_size() / Vector2(figure.hframes, figure.vframes)
+		camera.size = maxf(2.70, maxf(cell.x, cell.y) * figure.pixel_size + 0.16)
+		camera.position.y = figure.position.y
+	%Actor.texture = studio.get_texture()
+
+
 func open() -> void:
 	show()
 	_select_stage(stage)
 	_set_zoomed(false)
+
+
+func set_ending_unlocked(unlocked: bool) -> void:
+	%EndingReplay.disabled = not unlocked
+	%EndingReplay.text = "重看破關動畫  R" if unlocked else "破關動畫　正篇通關後解鎖"
+	%EndingReplay.mouse_default_cursor_shape = CURSOR_POINTING_HAND if unlocked else CURSOR_ARROW
+	%EndingReplay.focus_mode = FOCUS_ALL if unlocked else FOCUS_NONE
+
+
+func _request_ending() -> void:
+	# 放大檢視時隱藏標題列，快捷鍵也一併停用。播放前後保留選中的景與頁。
+	if %EndingReplay.is_visible_in_tree() and not %EndingReplay.disabled:
+		ending_requested.emit()
 
 
 func _cycle_motion() -> void:
@@ -158,8 +208,17 @@ func _select_stage(index: int) -> void:
 	for id: String in place.kinds:
 		var mob: Dictionary = Campaign.MOBS[id]
 		entries.append({"kind": "小怪", "name": mob.name, "description": mob.description,
-			"sheet": mob.sheet, "threat": mob.get("threat")})
-	for id: String in Campaign.forms(stage):
+			"mob_id": id})
+	var forms := Campaign.forms(stage)
+	for i in forms.size():
+		var id: String = forms[i]
+		var description := "%s每十隻出現一位首領。困難屍潮則由十五位首領輪流快攻。" % Campaign.WORLDS[place.world]
+		if stage == Campaign.FINAL_STAGE:
+			description = "末代鑄字師的第%s形態。\n在無字印刷所的困難屍潮中，與其他首領輪流快攻。" % ["一", "二", "三"][i]
+		entries.append({"kind": "屍潮首領",
+			"name": Campaign.BOSSES[id].name + "・小怪版", "description": description,
+			"mob_id": Campaign.walker_for_boss(id), "boss_id": id})
+	for id: String in forms:
 		var boss: Dictionary = Campaign.BOSSES[id]
 		entries.append({"kind": "末代鑄字師" if stage == Campaign.FINAL_STAGE else "首領",
 			"name": boss.name, "description": boss.description, "boss": boss, "boss_id": id})
@@ -167,6 +226,12 @@ func _select_stage(index: int) -> void:
 	for i in entries.size():
 		var tab := _tab(%Entries, entries[i].name, _select_entry.bind(i))
 		tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		# 保留原字級，收窄上下留白，讓 900×550 也能一次看完七頁目錄。
+		for state in [&"normal", &"hover", &"pressed"]:
+			var style: StyleBox = tab.get_theme_stylebox(state).duplicate()
+			style.content_margin_top = 5
+			style.content_margin_bottom = 5
+			tab.add_theme_stylebox_override(state, style)
 	_select_entry(0)
 	if is_visible_in_tree():
 		stage_selected.emit(stage)
@@ -182,6 +247,7 @@ func _select_entry(index: int) -> void:
 	var data := entries[entry]
 	%Category.text = "%s　／　%s" % [Campaign.STAGES[stage].code, data.kind]
 	%Name.text = data.name
+	%Name.add_theme_font_size_override("font_size", 21 if data.has("mob_id") and data.has("boss_id") else 23)
 	%Description.text = data.description
 	for i in %Entries.get_child_count():
 		%Entries.get_child(i).set_pressed_no_signal(i == entry)
@@ -189,11 +255,14 @@ func _select_entry(index: int) -> void:
 	%ZoomImage.material = null
 	%ZoomScenery.material = null
 	%Backdrop.texture = Campaign.STAGES[stage].picture
-	%Shade.visible = data.has("sheet")
-	%Actor.visible = data.has("sheet")
+	if creature:
+		creature.free()
+		%Actor.texture = null
+	%Shade.visible = data.has("mob_id")
+	%Actor.visible = data.has("mob_id")
 	if %Actor.visible:
-		atlas.atlas = data.sheet
-		%Actor.texture = atlas
+		_display_creature(data.mob_id)
+	_update_studio()
 	if %ZoomView.visible:
 		_sync_zoom()
 		_show_zoom_hint()
@@ -223,13 +292,8 @@ func _draw_frame() -> void:
 		if Campaign.STAGES[stage].id in Scenery.PAPER_STAGES:
 			event = Scenery.omen_at(fmod(elapsed, 6.0) - 3.0)
 		Scenery.advance(scenery, motion, elapsed, event)
-	if data.has("sheet"):
-		var sequence: Array = PAPER_FRAMES if data.threat != null else WALK_FRAMES
-		var frame: int = sequence[floori(elapsed * 4.5) % sequence.size()]
-		atlas.atlas = data.threat if frame >= 5 else data.sheet
-		var side := atlas.atlas.get_height()
-		atlas.region = Rect2((frame % 5) * side, 0, side, side)
-		%Pose.text = ["移動", "移動", "移動", "受擊", "倒地", "出手預兆", "出手"][frame]
+	if data.has("mob_id"):
+		%Pose.text = creature.preview_at(elapsed, motion)
 	elif data.has("boss"):
 		_draw_boss(data)
 	else:
@@ -266,7 +330,7 @@ func _draw_boss(data: Dictionary) -> void:
 		caption = "出手預兆"
 	%Pose.text = caption
 	%Backdrop.texture = art
-	boss_motion.preview(data.boss_id, phase, moment - start, motion)
+	boss_motion.preview(data.boss_id, phase, moment - start, motion, floori(elapsed / CYCLE))
 	%Backdrop.material = boss_motion.material
 	if %ZoomView.visible:
 		%ZoomImage.texture = art
@@ -281,6 +345,7 @@ func handle_key(key: int) -> bool:
 			else:
 				closed.emit()
 		KEY_SPACE: _set_zoomed(not %ZoomView.visible)
+		KEY_R: _request_ending()
 		KEY_F3: _cycle_motion()
 		KEY_LEFT: _turn(-1)
 		KEY_RIGHT: _turn(1)

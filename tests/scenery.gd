@@ -132,24 +132,35 @@ func check_gallery(stage: int) -> void:
 	print(id, " gallery / full / reduced / static: ", [page, full, reduced, idle])
 
 
+func check_battle_motion(label: String) -> void:
+	# 只推進場景時鐘。印刷所同時有世界和首領開場兩層，沿用遊戲每幀的同步順序。
+	main.world.scenery_time = 0.0
+	main._process(0.0)
+	var before := await frame()
+	main.world.scenery_time = 0.8
+	main._process(0.0)
+	var difference := changed(before, await frame(label + "-play"))
+	check(difference > 2, label + " battle is still")
+	print(label, " battle: ", difference)
+
+
 func check_battle(stage: int) -> void:
 	var id: String = Campaign.STAGES[stage].id
 	main._start_level(stage, true)
-	for i in 46:
-		main._process(0.04)
 	var world = main.world
 	var mat: ShaderMaterial = world._scenery
-	check(mat.get_shader_parameter("location_index") == stage, id + " battle location")
 	if stage == Campaign.FINAL_STAGE:
-		check(main.boss_duel.get_node("%IntroArt").material == main.boss_duel.printshop, "Missing animated press in intro")
-	# Keep enemy poses, countdowns and camera fixed. Only advance the scenery.
-	world.scenery_time = 0.0
-	world.sync(0.0)
-	var before := await frame()
-	world.scenery_time = 0.8
-	world.sync(0.0)
-	var difference := changed(before, await frame(id + "-play"))
-	check(difference > 2, id + " battle is still")
+		main._process(main.game.travel_duration)
+		main._process(0.04)
+		check(main.game.boss_phase == "intro" and main.boss_duel.get_node("%IntroArt").material == main.boss_duel.printshop, "Missing animated press in intro")
+		await check_battle_motion(id + "-intro")
+		# 也查改版前固定取樣的 1.84 秒，這時開場圖已開始讓位給首領。
+		main._process(1.84 - main.game.travel_duration - 0.04)
+	else:
+		for i in 46:
+			main._process(0.04)
+	check(mat.get_shader_parameter("location_index") == stage, id + " battle location")
+	await check_battle_motion(id)
 	main.game.pause()
 	world.sync(1.0)
 	check(is_equal_approx(mat.get_shader_parameter("clock_s"), 0.8), id + " moved during pause")
@@ -159,7 +170,6 @@ func check_battle(stage: int) -> void:
 	for mode in [1, 0, 2]:
 		main._input(key)
 		check(world.motion == mode and book.motion == mode, id + " motion control")
-	print(id, " battle: ", difference)
 	main._return_to_title()
 
 

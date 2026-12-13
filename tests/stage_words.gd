@@ -33,7 +33,7 @@ func check_bank(bank: Dictionary) -> void:
 func play_wave(game: Game, stage: int, seen: Dictionary) -> void:
 	var place: Dictionary = Game.STAGES[stage]
 	game.start(stage)
-	game.advance(2.5)
+	game.advance(game.travel_duration + Game.WALK_IN_TIME + 0.01)
 	game.advance(place.group_interval - game.combat_time - 0.02)
 	verify(game.enemies.size() == place.group_size, "Wrong opening group: " + place.id)
 	game.advance(0.04)

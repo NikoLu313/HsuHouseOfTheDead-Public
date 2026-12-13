@@ -87,8 +87,15 @@ func gallery_zoom(menu: Control, book) -> void:
 	tap(KEY_SPACE)
 	check(zoom.visible, "Space should enlarge the picture")
 	tap(KEY_RIGHT)
-	check(zoom.visible and book.entry == 1 and image.texture == book.atlas, "Enlarged creature navigation")
+	check(zoom.visible and book.entry == 1 and image.texture == book.studio.get_texture(), "Enlarged creature navigation")
 	check(image.material == null and book.get_node("%ZoomScenery").material == book.scenery, "Creature should move over a live background")
+	tap(KEY_LEFT)
+	tap(KEY_LEFT)
+	tap(KEY_LEFT)
+	check(zoom.visible and book.entries[book.entry].mob_id == Campaign.walker_for_boss("anchor_captain"),
+		"Missing enlarged fast spawn")
+	check(image.texture == book.studio.get_texture() and image.material == null
+		and book.get_node("%ZoomScenery").texture == Campaign.STAGES[6].picture, "Wrong enlarged fast spawn scene")
 	tap(KEY_PAGEDOWN)
 	check(zoom.visible and book.stage == 7 and image.texture == Campaign.STAGES[7].picture, "Enlarged scene navigation")
 	tap(KEY_LEFT)
@@ -109,7 +116,15 @@ func gallery_zoom(menu: Control, book) -> void:
 	check(is_equal_approx(book.scenery.get_shader_parameter("omen"), 1.0), "Gallery omitted the special paper event")
 	tap(KEY_ESCAPE)
 	book.get_node("%WorldTabs").get_child(4).pressed.emit()
-	check(book.stage == Campaign.FINAL_STAGE and book.entries.size() == 4, "Printshop tab")
+	check(book.stage == Campaign.FINAL_STAGE and book.entries.size() == 7, "Printshop tab")
+	tap(KEY_SPACE)
+	tap(KEY_RIGHT)
+	check(zoom.visible and image.texture == book.studio.get_texture()
+		and book.entries[book.entry].mob_id == Campaign.walker_for_boss("type_picker"), "Enlarged printshop figure")
+	tap(KEY_PAGEUP)
+	check(zoom.visible and book.entry == 0 and image.texture == Campaign.STAGES[Campaign.FINAL_STAGE - 1].picture,
+		"Enlarged figure leaked onto previous stage")
+	tap(KEY_ESCAPE)
 	for stage in Campaign.STAGES.size():
 		book._select_stage(stage)
 		var backdrop: TextureRect = book.get_node("%Backdrop")
@@ -130,6 +145,7 @@ func small_menu(menu, book) -> void:
 	var area: Rect2 = menu.get_global_rect()
 	await process_frame
 	await process_frame
+	check_title_size(menu, area)
 	check(area.encloses(menu.get_node("%NavigationHint").get_global_rect()), "Home controls overflow at minimum size")
 	check(area.encloses(menu.get_node("%ExitGame").get_global_rect()), "Exit button outside minimum size")
 	check("F11" in menu.get_node("%NavigationHint").text, "Fullscreen shortcut lost")
@@ -140,6 +156,16 @@ func small_menu(menu, book) -> void:
 	check(area.encloses(menu.get_node("%HordePicker/Sheet").get_global_rect()), "Horde sheet overflow")
 	for card: Button in menu.get_node("%HordeChoices").get_children():
 		check(area.encloses(card.get_global_rect()) and card.get_node("Preview").size.y >= 38, "Horde thumbnail overflow")
+	var hard: Button = menu.get_node("%HordeHard")
+	var strip := hard.get_global_rect()
+	var hint: Label = menu.get_node("%HordePicker/Sheet/Content/Hint")
+	check(area.encloses(strip) and area.encloses(hint.get_global_rect()) and "H" in hint.text, "Hard horde hint clipped")
+	check(menu.get_node("%HordeChoices").get_global_rect().end.y <= strip.position.y
+		and strip.end.y <= hint.get_global_rect().position.y, "Hard entry overlaps grid or hint")
+	for item: Control in hard.get_children():
+		check(strip.encloses(item.get_global_rect()), "Hard horde overflow: " + item.name)
+	check(hard.get_node("Caption").get_global_rect().end.x < hard.get_node("Detail").get_global_rect().position.x,
+		"Hard horde labels overlap")
 	tap(KEY_ESCAPE)
 	menu.open_boss_picker()
 	await process_frame
@@ -147,15 +173,31 @@ func small_menu(menu, book) -> void:
 	check(area.encloses(menu.get_node("%BossPicker/Sheet").get_global_rect()), "Boss sheet overflow")
 	tap(KEY_ESCAPE)
 	menu.open_gallery()
-	book.get_node("%WorldTabs").get_child(3).pressed.emit()
-	tap(KEY_LEFT)
-	await process_frame
-	await process_frame
-	check(area.encloses(book.get_node("Margin").get_global_rect()) and area.encloses(book.get_node("%Next").get_global_rect()), "Gallery overflow")
-	check(book.get_node("%Entries").get_child_count() == 6, "Fourth monster missing from gallery")
+	for stage in Campaign.STAGES.size():
+		book._select_stage(stage)
+		var list: Control = book.get_node("%Entries")
+		check(list.get_child_count() == 7, "Missing entries in compact gallery")
+		for index in [1 + Campaign.STAGES[stage].kinds.size(), book.entries.size() - 1]:
+			book._select_entry(index)
+			await process_frame
+			await process_frame
+			for node in ["Margin", "%Next", "%Name", "%Description", "%Entries"]:
+				check(area.encloses(book.get_node(node).get_global_rect()), "Gallery overflow %d %s" % [stage, node])
+			check(book.get_node("%Description").get_global_rect().end.y <= list.get_child(0).get_global_rect().position.y,
+				"Description overlaps the first gallery entry")
 	tap(KEY_ESCAPE)
 	menu.size = previous
 	await process_frame
+
+
+func check_title_size(menu: Control, area: Rect2) -> void:
+	var brand: TextureRect = menu.get_node("%BrandTitle")
+	var box := brand.get_global_rect()
+	check(area.encloses(box) and box.size.y >= 98.0, "Title clipped or collapsed at " + str(area.size))
+	check(box.position.y >= menu.get_node("%ChapterName").get_global_rect().end.y
+		and box.end.y <= menu.get_node("%GameSubtitle").get_global_rect().position.y, "Title overlaps text at " + str(area.size))
+	if check(brand.texture != null and brand.texture.get_width() > 0, "Title artwork missing"):
+		check(absf(box.size.x - box.size.y * brand.texture.get_size().aspect()) <= 1.0, "Distorted title at " + str(area.size))
 
 
 func resize_window() -> void:
@@ -174,6 +216,7 @@ func resize_window() -> void:
 		var scale := maxf(1.0, minf(pixels.x / 1160.0, pixels.y / 720.0))
 		check(is_equal_approx(root.content_scale_factor, scale), "Wrong UI scale at " + str(pixels))
 		check(menu.get_global_rect().is_equal_approx(area), "HUD size at " + str(pixels))
+		check_title_size(menu, area)
 		for node in ["%ChapterName", "%Version", "%ExitGame", "%NavigationHint"]:
 			check(area.encloses(menu.get_node(node).get_global_rect()), "%s clipped at %s" % [node, pixels])
 		check(menu.get_node("%ExitGame").get_theme_font_size("font_size") == 20, "Button text shrank")
@@ -189,10 +232,40 @@ func resize_window() -> void:
 	print("Checked window resize, title controls, guide and 3D projection")
 
 
+func check_preview(book, name: String, sheet: Texture2D) -> void:
+	var actor: TextureRect = book.get_node("%Actor")
+	var pose: Label = book.get_node("%Pose")
+	var figure: Sprite3D = book.creature._figure
+	check(actor.visible and actor.texture == book.studio.get_texture(), "Missing preview texture " + name)
+	check(figure.texture == sheet and figure.hframes == 13 and figure.vframes == 2
+		and sheet.get_size() == Vector2(2288, 352), "Wrong gallery atlas " + name)
+	check(book.creature.waiting and pose.text == "待機", "Gallery idle " + name)
+	book._process(1.51)
+	var start := figure.frame
+	check(not book.creature.waiting and pose.text == "逼近", "Missing walk " + name)
+	check(start == 4, "Missing first stride " + name)
+	book._process(0.31)
+	check(figure.frame != start, "Static gallery creature " + name)
+	book._process(1.7)
+	check(book.creature.is_attacking() and figure.frame == 12, "Missing first windup " + name)
+	book._process(0.9)
+	check(pose.text == "撲擊" and figure.frame == 16, "Missing attack extension " + name)
+	book._process(0.2)
+	check(figure.texture == sheet and figure.frame in [18, 19] and pose.text == "受擊", "Lost gallery stagger " + name)
+	book._process(0.87)
+	check(book.creature.dying and figure.frame == 22 and pose.text == "擊退",
+		"Lost gallery fall " + name)
+	book._process(0.46)
+	check(book.creature.waiting and not book.creature.dying, "Failed to loop " + name)
+
+
 func books() -> void:
 	var menu: Control = main.title_menu
 	var version := "v%s" % ProjectSettings.get_setting("application/config/version")
 	check(menu.get_node("%Version").text == version and main.get_window().title.ends_with(version), "Title version mismatch")
+	for title in ["許氏鬼屋", "Hsu’s House of the Dead"]:
+		check(title in main.get_window().title, "Missing window title " + title)
+		check(title in menu.get_node("%BrandTitle").accessibility_name, "Missing accessible title " + title)
 	check("紙城夜渡" in menu.get_node("%ChapterName").text, "Fourth chapter missing on title")
 	var buttons: Array = menu.get_node("%MenuOptions").get_children()
 	var expected := ["StartGame", "ContinueGame", "HordeMode", "BossChallenge", "HowTo", "GalleryButton", "ExitGame"]
@@ -237,14 +310,18 @@ func books() -> void:
 	menu.get_node("%GalleryButton").pressed.emit()
 	var book = menu.get_node("%Gallery")
 	check(book.get_node("%WorldTabs").get_child_count() == 5, "Gallery must include the four acts and printshop")
-	var counts := {"場景": 0, "小怪": 0, "首領": 0, "末代鑄字師": 0}
+	var counts := {"場景": 0, "小怪": 0, "屍潮首領": 0, "首領": 0, "末代鑄字師": 0}
 	var scenes_seen := {}
 	var sheets_seen := {}
 	for stage in Campaign.STAGES.size():
 		check(book.stage == stage, "Gallery stage navigation")
 		var place: Dictionary = Campaign.STAGES[stage]
-		var count: int = 1 + place.kinds.size() + Campaign.forms(stage).size()
-		check(book.entries.size() == count, "Gallery roster " + place.id)
+		var forms := Campaign.forms(stage)
+		var first_walker: int = 1 + place.kinds.size()
+		var first_boss := first_walker + forms.size()
+		var count := first_boss + forms.size()
+		if not check(book.entries.size() == count, "Gallery roster " + place.id):
+			return
 		for i in count:
 			var data: Dictionary = book.entries[i]
 			counts[data.kind] += 1
@@ -253,20 +330,31 @@ func books() -> void:
 				var texture: Texture2D = book.get_node("%Backdrop").texture
 				check(texture == place.picture, "Gallery location picture")
 				scenes_seen[texture.resource_path] = true
-			elif data.has("sheet"):
-				check(book.atlas.atlas == Campaign.MOBS[place.kinds[i-1]].sheet, "Gallery sprite sheet")
-				sheets_seen[data.sheet.resource_path] = true
-				var frame: Rect2 = book.atlas.region
-				book._process(0.25)
-				check(frame != book.atlas.region, "Static gallery creature " + data.name)
-				if data.threat != null:
-					book._process(1.65)
-					check(book.atlas.atlas == data.threat and book.atlas.region.position.x == 0, "No gallery windup " + data.name)
-					book._process(0.65)
-					check(book.atlas.atlas == data.threat and book.atlas.region.position.x == 176, "No gallery attack " + data.name)
-					book._process(0.55)
-					check(book.atlas.atlas == data.sheet and book.atlas.region.position.x == 528, "Lost gallery stagger " + data.name)
+			elif i < first_boss:
+				var sheet: Texture2D
+				if i < first_walker:
+					check(data.mob_id == place.kinds[i - 1], "Wrong gallery mob " + data.name)
+					sheet = Campaign.mob_sheet(data.mob_id)
+				else:
+					var boss_id: String = forms[i - first_walker]
+					var walker := Campaign.walker_for_boss(boss_id)
+					var art: Dictionary = Campaign.WALKING_BOSSES[walker]
+					check(data.mob_id == walker and art.world == place.world and art.boss_id == boss_id,
+						"Wrong walker for " + boss_id)
+					check(Campaign.BOSSES[boss_id].name in data.name and "小怪版" in data.name, "Unmarked figure " + boss_id)
+					check(data.kind == "屍潮首領" and "困難屍潮" in data.description, "Missing hard horde role " + boss_id)
+					if stage == Campaign.FINAL_STAGE:
+						check("無字印刷所" in data.description and "快攻" in data.description, "Missing printshop role " + boss_id)
+					else:
+						check("每十隻" in data.description, "Missing regular horde cadence " + boss_id)
+					check(art.frames == 26, "Incomplete walker atlas " + boss_id)
+					sheet = Campaign.mob_sheet(walker)
+				if not check(sheet != null and sheet.get_width() > 0, "Missing gallery sheet " + data.name):
+					return
+				check_preview(book, data.name, sheet)
+				sheets_seen[sheet.resource_path] = true
 			else:
+				check(data.boss_id == forms[i - first_boss], "Wrong gallery portrait " + data.name)
 				check(book.get_node("%Backdrop").texture == data.boss.stance, "Gallery stance")
 				check(book.get_node("%Backdrop").material == book.boss_motion.material, "Missing duel animation")
 				book._process(4.1)
@@ -275,15 +363,21 @@ func books() -> void:
 				check(book.get_node("%Pose").text == data.boss.attack_name and book.get_node("%Backdrop").texture == data.boss.attack, "Gallery attack " + data.name)
 				book._process(Model.BOSS_BITE_TIME)
 				check(book.get_node("%Pose").text == data.boss.recoil and book.get_node("%Backdrop").texture == data.boss.hit, "Gallery recoil " + data.name)
+				for cycle in range(1, Model.BOSS_MAX_HP + 1):
+					book.elapsed = cycle * book.CYCLE + 0.2
+					book._draw_frame()
+					var hits := cycle % Model.BOSS_MAX_HP if data.boss_id in ["shadow_cutter", "midnight_master"] else 0
+					var damage: float = book.boss_motion.material.get_shader_parameter("damage")
+					check(is_equal_approx(damage, float(hits)), "Gallery damage %s cycle %d" % [data.name, cycle])
 			tap(KEY_RIGHT)
 		tap(KEY_PAGEDOWN)
-	check(counts == {"場景":13, "小怪":39, "首領":12, "末代鑄字師":3}, "Wrong gallery totals")
-	check(scenes_seen.size() == counts["場景"] and sheets_seen.size() == counts["小怪"], "Reused scene or monster art")
+	check(counts == {"場景":13, "小怪":48, "屍潮首領":15, "首領":12, "末代鑄字師":3}, "Wrong gallery totals")
+	check(scenes_seen.size() == 13 and sheets_seen.size() == 63, "Reused scene or monster art")
 	await gallery_zoom(menu, book)
 	tap(KEY_ESCAPE)
 	check(not book.visible, "Gallery return")
 	await small_menu(menu, book)
-	print("Checked 42 Hsu symbols and tones, 13 scenes, 39 animated monsters, 12 bosses and 3 final forms")
+	print("Checked 42 Hsu symbols and tones, 13 scenes, 48 mobs, 15 walkers, 12 bosses and 3 final forms")
 
 
 func boss_picker() -> void:
@@ -341,7 +435,7 @@ func waves(stage: int) -> void:
 	var place: Dictionary = Campaign.STAGES[stage]
 	check(g.stage_index == stage and g.state == "travel", "Wrong stage entrance " + place.id)
 	check(Save.read(scratch).get("stage") == place.id, "Missing wave checkpoint")
-	tick(3.1)
+	tick(g.travel_duration + 1.3)
 	if not check(g.state == "combat" and not g.keys().is_empty(), "Wave missing " + place.id):
 		return
 	tap(String(g.keys()[0]).to_upper().unicode_at(0))
@@ -359,7 +453,7 @@ func waves(stage: int) -> void:
 	check(g.enemies.size() == 10 and physical_keys.size() == 4, "Incorrect crowd/front count")
 	for id: String in place.kinds:
 		check(cast.has(id), "Missing actor " + id)
-	check(cast.size() == (4 if place.world == 3 else 3), "Unexpected actor " + place.id)
+	check(cast.size() == 4, "Unexpected actor " + place.id)
 	var lead := g.nearest_enemy()
 	var hp_before := g.hp
 	tick(g.seconds_left(lead) - 0.15)
@@ -367,7 +461,9 @@ func waves(stage: int) -> void:
 	check(main.world.marker_position(locked).z > far_marker.z + 3.0, "Missing foreground lunge " + place.id)
 	var before_hit := float(lead.progress)
 	type_char()
-	check(is_equal_approx((before_hit - lead.progress) * g.approach_seconds, Model.KNOCKBACK_SECONDS), "Word did not interrupt the lunge " + place.id)
+	var next_input := minf(Model.INTERRUPT_RESERVE, g.pace.handoff_seconds(g.keys_for_enemy(lead).size(), 0.0))
+	var expected := maxf((1.0 - before_hit) * g.approach_seconds + Model.KNOCKBACK_SECONDS, next_input)
+	check(is_equal_approx((1.0 - lead.progress) * g.approach_seconds, expected), "Word did not interrupt the lunge " + place.id)
 	check((1.0 - g.nearest_enemy().progress) * g.approach_seconds >= Model.ATTACK_HANDOFF_SECONDS - 0.001, "Next attacker had no warning")
 	# 此處不經影格直接打完整波。停手加壓讓 1-1 首次撲擊早於最後一隻亮牌，
 	# 只等尚在走入的增援到位；已到位卻無可打的牌仍須報錯。
@@ -587,7 +683,7 @@ func run() -> void:
 		last_score = g.score
 		print("Stage ", Campaign.STAGES[stage].code, " cleared, ", g.kills, " defeated")
 	if failures == 0:
-		tick(2.0)
+		tick(g.travel_duration + 0.2)
 		check(g.final_encounter and g.enemies.is_empty(), "Printshop must go directly to boss")
 		duel(0)
 		# A fresh main scene reads the on-disk checkpoint as if the game had closed.

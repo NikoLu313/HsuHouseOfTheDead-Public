@@ -1,22 +1,9 @@
-extends RefCounted
+extends "res://scripts/round_recorder.gd"
 
-# 只接收模擬時鐘、數值與判定結果，不保留敵人、詞牌或按鍵內容。
-const WINDOW_SECONDS := 10
-const MAX_WINDOWS := 360
 const MAX_DECISIONS := 256
 const MAX_WAVES := 160
 const ACTIONS := ["skipped", "calibrate", "slow_pair", "raise", "warmup", "blocked", "ease", "hold"]
 
-var _totals := {
-	"seconds": 0.0, "active_seconds": 0.0, "wait_seconds": 0.0,
-	"kills": 0, "hits": 0, "correct": 0, "wrong": 0, "wrong_before": 0,
-	"wrong_waiting": 0, "backspaces": 0, "effective_keys": 0,
-	"select_seconds": 0.0, "input_seconds": 0.0, "urgent_first": 0,
-	"close_calls": 0, "added_seconds": 0.0, "slowdowns": 0,
-	"best_streak": 0, "bursts": 0, "arrivals": 0, "cancelled": 0, "pending": 0,
-	"rate": 0.0, "measured_rate": 0.0, "timeline_start": 0
-}
-var _timeline: Array[Dictionary] = []
 var _decisions: Array[Dictionary] = []
 var _waves: Array[Dictionary] = []
 var _damage: Array[Dictionary] = []
@@ -33,7 +20,9 @@ var _interval_slack := PackedFloat64Array()
 
 
 func _init(rate: float, measured_rate: float) -> void:
-	_totals.rate = rate
+	_totals.merge({"select_seconds": 0.0, "input_seconds": 0.0, "urgent_first": 0,
+		"close_calls": 0, "added_seconds": 0.0, "slowdowns": 0,
+		"best_streak": 0, "bursts": 0, "arrivals": 0, "cancelled": 0, "pending": 0, "rate": rate})
 	_next_window()
 	record_rate(rate, measured_rate)
 
@@ -42,36 +31,19 @@ func _next_window() -> void:
 	if not _timeline.is_empty():
 		_timeline[-1].slack_median = _median(_interval_slack)
 		_interval_slack.clear()
-	if _timeline.size() == MAX_WINDOWS:
-		_timeline.pop_front()
-		_totals.timeline_start += WINDOW_SECONDS
-	_timeline.append({"kills": 0, "hits": 0, "wrong": 0, "bursts": 0, "arrivals": 0,
-		"rate_min": _totals.rate, "rate_max": _totals.rate, "effective_keys": 0,
+	super()
+	_timeline[-1].merge({"bursts": 0, "arrivals": 0,
+		"rate_min": _totals.rate, "rate_max": _totals.rate,
 		"select_seconds": 0.0, "input_seconds": 0.0, "slack_median": 0.0, "slack_min": 0.0,
 		"close_calls": 0, "slowdowns": 0, "fast_drops": 0, "shadow_bursts": 0,
 		"added_seconds": 0.0, "added_refill": 0.0, "added_lock": 0.0, "added_slow": 0.0, "added_hit": 0.0,
 		"blocked_window": 0, "blocked_accuracy": 0, "blocked_slack": 0, "blocked_hit": 0,
-		"rate": _totals.rate, "measured_rate": _totals.measured_rate if _totals.kills else 0.0})
-
-
-func advance(now: float, step: float, playable: bool) -> void:
-	_totals.seconds = now
-	if playable:
-		_totals.active_seconds += step
-	else:
-		_totals.wait_seconds += step
-	# 以模擬事件為界。正好在第 10 秒的事件屬於第一段，避免產生空的尾段。
-	while now > _totals.timeline_start + _timeline.size() * WINDOW_SECONDS + 0.000001:
-		_next_window()
-
-
-func _count(event: String) -> void:
-	_totals[event] += 1
-	_timeline[-1][event] += 1
+		"rate": _totals.rate})
+	_timeline[-1].measured_rate = _totals.measured_rate if _totals.kills else 0.0
 
 
 func correct_key(first: bool, urgent: bool, seconds: float) -> void:
-	_totals.correct += 1
+	accepted_key()
 	if first:
 		# 即使退格清空，遊戲仍鎖定同一隻，修正時間因此算在輸入階段。
 		_selection = seconds
@@ -79,26 +51,21 @@ func correct_key(first: bool, urgent: bool, seconds: float) -> void:
 
 
 func wrong_key(unlocked: bool, waiting: bool) -> void:
-	_count("wrong")
+	super(unlocked, waiting)
 	_word_wrong += 1
-	if unlocked:
-		_totals.wrong_before += 1
-		if waiting:
-			_totals.wrong_waiting += 1
 
 
 func backspace() -> void:
-	_totals.backspaces += 1
+	super()
 	_word_backspaces += 1
 
 
 func completed(keys: int, seconds: float, slack: float, decision: Dictionary) -> void:
 	_count("kills")
 	var segment := _timeline[-1]
-	_totals.effective_keys += keys
+	_count("effective_keys", keys)
 	_totals.select_seconds += _selection
 	_totals.input_seconds += seconds - _selection
-	segment.effective_keys += keys
 	segment.select_seconds += _selection
 	segment.input_seconds += seconds - _selection
 	if _urgent:
@@ -207,8 +174,7 @@ static func _median(values: PackedFloat64Array) -> float:
 
 
 func snapshot() -> Dictionary:
-	var result := _totals.duplicate()
-	result.timeline = _timeline.duplicate(true)
+	var result := super()
 	result.timeline[-1].slack_median = _median(_interval_slack)
 	result.slack_median = _median(_slack)
 	result.decisions = _decisions.duplicate(true)

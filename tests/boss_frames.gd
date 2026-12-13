@@ -229,12 +229,39 @@ func sweep_details(book, id: String) -> void:
 	print(id, " sweep: ", count, " frames, peak changed pixels per region ", worst)
 
 
+func gallery_walker(book, id: String) -> void:
+	var walker := Campaign.walker_for_boss(id)
+	check(book.entries[book.entry].mob_id == walker and book.get_node("%ZoomImage").texture == book.studio.get_texture(),
+		"Wrong enlarged walker " + id)
+	# 關掉額外碎片，讓透明邊界只反映角色。檢查伸手、倒地時整格都能入鏡。
+	book.set_motion(1)
+	var poses := {"idle": 0.18, "stride": 1.85, "windup": 3.8, "attack": 4.42, "hit": 4.62, "fall": 5.5}
+	var idle: Image
+	for pose: String in poses:
+		book.elapsed = poses[pose]
+		book._draw_frame()
+		await frame(id + "-walker-" + pose)
+		var img: Image = book.studio.get_texture().get_image()
+		var box := img.get_used_rect()
+		var margin := Rect2i(Vector2i.ZERO, img.get_size()).grow(-1)
+		check(margin.encloses(box) and maxi(box.size.x, box.size.y) > 100, "%s walker %s empty or cropped" % [id, pose])
+		if pose == "idle":
+			idle = img
+		else:
+			check(changes(idle, img, margin) > 50, "%s walker %s frozen" % [id, pose])
+	book.set_motion(2)
+
+
 func gallery(stage: int, form: int, id: String) -> void:
 	var book = main.gallery
 	book._select_stage(stage)
-	book._select_entry(1 + Campaign.STAGES[stage].kinds.size() + form)
+	var index: int = 1 + Campaign.STAGES[stage].kinds.size() + form
+	book._select_entry(index)
 	book._set_zoomed(true)
 	book._skip_frame = false
+	await gallery_walker(book, id)
+	book._select_entry(index + Campaign.forms(stage).size())
+	check(book.entries[book.entry].boss_id == id, "Wrong enlarged boss " + id)
 	book._process(0.18)
 	var first := await frame(id + "-idle")
 	book._process(1.05)
@@ -314,7 +341,53 @@ func gallery(stage: int, form: int, id: String) -> void:
 						"Signal lever did not travel to its final stop")
 		if "--sweep" in OS.get_cmdline_user_args():
 			await sweep_details(book, id)
+	if id in ["shadow_cutter", "midnight_master"]:
+		await damage_frames(book, id)
 	print(id, " idle samples changed: ", pixels)
+
+
+func damage_frames(book, id: String) -> void:
+	# 固定在同一格，不讓燈光、剪刀、秒針和提示文字的移動算進傷痕。
+	book.elapsed = 1.0
+	book._draw_frame()
+	var intact := await frame()
+	var previous := intact
+	var fit := art_to_frame(book.get_node("%ZoomImage"), intact)
+	var to_art := fit.affine_inverse()
+	var paper := id == "shadow_cutter"
+	var area := Rect2(453, 140, 552, 480) if paper else Rect2(190, 8, 376, 357)
+	var box := Rect2i(fit * area).intersection(Rect2i(Vector2i.ZERO, intact.get_size()))
+	for hit in range(1, Model.BOSS_MAX_HP + 1):
+		# 最後一擊實戰接倒下。這裡單獨驗證第四段遮罩。
+		book.boss_motion.material.set_shader_parameter("damage", float(hit))
+		var current := await frame(id + "-damage-" + str(hit))
+		var changed := 0
+		var escaped := 0
+		var lost := 0
+		for y in range(box.position.y, box.end.y):
+			for x in range(box.position.x, box.end.x):
+				var base := intact.get_pixel(x, y)
+				var last := previous.get_pixel(x, y)
+				var now := current.get_pixel(x, y)
+				if absf(now.r - last.r) < 0.06 and absf(now.g - last.g) < 0.06:
+					continue
+				var p := to_art * Vector2(x + 0.5, y + 0.5)
+				if paper:
+					if p.x < 490 or (p.x > 796 and p.x < 817) or p.x > 958 or p.y < 206 or p.y > 550:
+						escaped += 1
+					if now.r > last.r + 0.18 and now.g > last.g + 0.12:
+						changed += 1
+				else:
+					var r := p.distance_to(Vector2(378, 188))
+					if r > 152 or r < 23:
+						escaped += 1
+					if now.r < last.r - 0.12:
+						changed += 1
+				if absf(base.r - last.r) > 0.16 and absf(base.r - now.r) < 0.03:
+					lost += 1
+		check(changed > 20, "%s missing damage %d (%d pixels)" % [id, hit, changed])
+		check(escaped == 0 and lost == 0, "%s hit %d leaked %d, erased %d" % [id, hit, escaped, lost])
+		previous = current
 
 
 func portrait_frame() -> Image:
@@ -330,6 +403,25 @@ func portrait_frame() -> Image:
 	for i in layers.size():
 		layers[i].modulate = colors[i]
 	return image
+
+
+func check_impact(id: String, hit: int) -> void:
+	# 受擊時鏡頭會推近和偏移。將飛散起點反推回原畫，確認在當次破口。
+	var pieces = main.boss_duel.fragments
+	var portrait: TextureRect = main.boss_duel.get_node("%Portrait")
+	var local: Vector2 = portrait.get_transform().affine_inverse() * pieces._origin
+	var art := portrait.texture.get_size()
+	var fit := portrait.size / art
+	var p := art * 0.5 + (local - portrait.size * 0.5) / maxf(fit.x, fit.y)
+	check(pieces.visible, id + " missing fragments")
+	if id == "shadow_cutter":
+		var gaps := [Rect2(564, 402, 20, 30), Rect2(677, 432, 27, 26),
+				Rect2(899, 333, 25, 31), Rect2(710, 311, 25, 27)]
+		check(pieces._impact[0] == pieces.PAPER and gaps[hit - 1].has_point(p),
+				"Expected torn paper at gap %d, got %s" % [hit, p])
+	else:
+		check(pieces._impact[0] == pieces.SHARD and p.distance_to(Vector2(463, 198)) < 4.0,
+				"Glass missed impact at " + str(p))
 
 
 func battle(stage: int, form: int, id: String) -> void:
@@ -376,6 +468,27 @@ func battle(stage: int, form: int, id: String) -> void:
 	check(game.boss_phase == "hurt" and game.boss_hp == 3, "Failed hit " + id)
 	main._process(0.23)
 	await frame(id + "-hit")
+	if id in ["shadow_cutter", "midnight_master"]:
+		main._process(0.24)
+		await frame(id + "-pieces-1")
+		check_impact(id, 1)
+		for hit in range(1, Model.BOSS_MAX_HP):
+			main._process(game.boss_phase_left + 0.01)
+			main._process(0.15)
+			var damage: float = main.boss_duel.performance.material.get_shader_parameter("damage")
+			check(game.boss_phase == "word" and is_equal_approx(damage, float(hit)), id + " lost damage on next card")
+			await frame(id + "-next-" + str(hit))
+			for i in 60:
+				if game.boss_phase != "word":
+					break
+				for key in game.keys():
+					check(game.press(key), "Failed input " + id)
+			check(game.boss_phase == "hurt" and game.boss_hp == Model.BOSS_MAX_HP - hit - 1, id + " missing hit")
+			main._process(0.47)
+			await frame(id + "-pieces-" + str(hit + 1))
+			check_impact(id, hit + 1)
+			main._process(0.15)
+			await frame(id + "-hit-" + str(hit + 1))
 	main._return_to_title()
 
 
@@ -412,6 +525,8 @@ func run() -> void:
 			var path := Save.boss_words_path(main.save_path, id)
 			if FileAccess.file_exists(path):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	# 留足最後兩段音效（最長 0.96 秒）的播放時間，避免程序退出時仍持有 WAV。
+	await create_timer(1.1).timeout
 	main.queue_free()
 	await process_frame
 	print("Boss frames ", ProjectSettings.get_setting("application/config/version"), " failures: ", failures)

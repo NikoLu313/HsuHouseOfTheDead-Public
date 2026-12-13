@@ -222,7 +222,6 @@ func animate(game: LevelGame, delta: float = 0.0) -> void:
 		%Portrait.material = performance.material
 		if game.boss_id in ["blood_duke", "lamp_keeper"]:
 			performance.material.set_shader_parameter("framed", true)
-	fragments.present(game, motion)
 	if game.boss_id in ["blood_duke", "lamp_keeper"]:
 		# 讀題固定鏡頭，避免倒數一到就把塔燈或胸針推出可見區。
 		if game.boss_phase == "word":
@@ -235,6 +234,7 @@ func animate(game: LevelGame, delta: float = 0.0) -> void:
 			zoom = lerpf(1.016, zoom, motion * 0.35)
 	%Portrait.scale = Vector2.ONE * zoom
 	%Portrait.position = shift.round()
+	fragments.present(game, motion, %Portrait)
 
 	if game.midnight_master:
 		var seconds := ceili(game.boss_time_left)

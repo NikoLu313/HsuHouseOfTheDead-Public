@@ -5,11 +5,14 @@ const Campaign := preload("res://scripts/campaign.gd")
 const Recorder := preload("res://scripts/horde_recorder.gd")
 const LIMIT := 30
 const SCHEMA := 1
-const COUNTS := ["stage", "kills", "hits", "correct", "wrong", "wrong_before", "backspaces",
-	"effective_keys", "urgent_first", "close_calls", "slowdowns", "best_streak", "bursts",
+const BASE_COUNTS := ["stage", "kills", "hits", "correct", "wrong", "wrong_before", "backspaces", "effective_keys"]
+const BASE_MEASURES := ["seconds", "active_seconds", "wait_seconds", "measured_rate"]
+const CAMPAIGN_PROGRESS := ["characters", "mob_chars", "boss_chars", "mob_kills", "boss_kills", "boss_lines"]
+const CAMPAIGN_COUNTS := BASE_COUNTS + CAMPAIGN_PROGRESS + ["start_stage", "start_form", "form", "wrong_waiting", "timeline_start"]
+const CAMPAIGN_SEGMENT := CAMPAIGN_PROGRESS + ["kills", "hits", "wrong", "effective_keys"]
+const COUNTS := BASE_COUNTS + ["urgent_first", "close_calls", "slowdowns", "best_streak", "bursts",
 	"arrivals", "cancelled", "pending"]
-const MEASURES := ["seconds", "active_seconds", "wait_seconds", "select_seconds", "input_seconds",
-	"slack_median", "added_seconds", "rate", "measured_rate"]
+const MEASURES := BASE_MEASURES + ["select_seconds", "input_seconds", "slack_median", "added_seconds", "rate"]
 const INTERVAL_COUNTS := ["kills", "hits", "wrong", "bursts", "arrivals"]
 const PRESSURE_COUNTS := ["slowdowns", "fast_drops", "blocked_window", "blocked_accuracy",
 	"blocked_slack", "blocked_hit", "close_calls", "shadow_bursts", "effective_keys"]
@@ -28,10 +31,15 @@ const BLOCKERS := ["window", "accuracy", "slack", "hit"]
 const EVENT_LIMITS := {"decisions": Recorder.MAX_DECISIONS, "waves": Recorder.MAX_WAVES, "damage": 3}
 
 var entries: Array[Dictionary] = []
+var campaign := false
 var error_message := ""
 var _path := ""
 var _digest := ""
 var _can_write := false
+
+
+func _init(for_campaign: bool = false) -> void:
+	campaign = for_campaign
 
 
 func load_history(path: String) -> void:
@@ -48,7 +56,7 @@ func load_history(path: String) -> void:
 		return
 	_digest = FileAccess.get_sha256(path)
 	if _digest.is_empty():
-		error_message = "無法讀取屍潮紀錄，本次僅暫存。"
+		error_message = "無法讀取紀錄，本次僅暫存。"
 		return
 	# 整份驗證完才採用，避免下次存檔時用部分資料覆蓋原檔。
 	var json := JSON.new()
@@ -59,7 +67,13 @@ func load_history(path: String) -> void:
 
 
 func _restore(data: Variant) -> bool:
-	if not data is Dictionary or data.get("schema") != SCHEMA or not data.get("entries") is Array:
+	if not data is Dictionary or typeof(data.get("schema")) not in [TYPE_INT, TYPE_FLOAT]:
+		return false
+	if data.schema != SCHEMA or not data.get("entries") is Array:
+		return false
+	# 屍潮 v1 沒有 mode。兩種空紀錄也不能相互覆蓋。
+	var mode: Variant = data.get("mode", "horde")
+	if not mode is String or mode != ("campaign" if campaign else "horde"):
 		return false
 	var records: Array[Dictionary] = []
 	for item in data.entries:
@@ -88,8 +102,11 @@ func append(record: Dictionary) -> bool:
 		error_message = "紀錄檔已變動，已保留原檔。本次僅暫存。"
 		return false
 	# 沿用先寫同目錄暫存檔、再重新命名的流程，不碰闖關和手速存檔。
-	if Save.write({"schema": SCHEMA, "entries": entries}, _path) != OK:
-		error_message = "屍潮紀錄寫入失敗，本次僅暫存。"
+	var data := {"schema": SCHEMA, "entries": entries}
+	if campaign:
+		data.mode = "campaign"
+	if Save.write(data, _path) != OK:
+		error_message = "紀錄寫入失敗，本次僅暫存。"
 		return false
 	_digest = FileAccess.get_sha256(_path)
 	error_message = ""
@@ -156,9 +173,41 @@ static func _copy_events(item: Dictionary, row: Dictionary) -> bool:
 	return true
 
 
+static func _valid_progress(row: Dictionary) -> bool:
+	return row.characters == row.mob_chars + row.boss_chars and row.kills == row.mob_kills + row.boss_kills
+
+
+static func _copy_campaign(item: Dictionary, row: Dictionary) -> bool:
+	if not item.get("start_boss") is bool or item.timeline.is_empty():
+		return false
+	row.start_boss = item.start_boss
+	if not _copy_numbers(item, row, CAMPAIGN_COUNTS, true) or not _copy_numbers(item, row, BASE_MEASURES, false):
+		return false
+	if row.stage >= Campaign.STAGES.size() or row.start_stage > row.stage:
+		return false
+	if row.form >= Campaign.forms(row.stage).size() or row.start_form >= Campaign.forms(row.start_stage).size():
+		return false
+	if (not row.start_boss and row.start_form != 0) or (row.start_stage == row.stage and row.start_form > row.form):
+		return false
+	if not _valid_progress(row) or row.wrong_waiting > row.wrong_before or row.wrong_before > row.wrong:
+		return false
+	if row.effective_keys + row.backspaces > row.correct or not is_equal_approx(row.seconds, row.active_seconds + row.wait_seconds):
+		return false
+	for interval in item.timeline:
+		var segment := {}
+		if not interval is Dictionary or not _copy_numbers(interval, segment, CAMPAIGN_SEGMENT, true):
+			return false
+		if not _copy_numbers(interval, segment, ["active_seconds", "measured_rate"], false) or not _valid_progress(segment):
+			return false
+		row.timeline.append(segment)
+	return true
+
+
 # 只複製定義好的統計欄位，原始按鍵、詞牌或其他執行期資料不進入歷史。
-static func _clean_record(item: Variant) -> Dictionary:
-	if not item is Dictionary or item.get("reason") not in ["defeat", "retry", "title", "exit"]:
+func _clean_record(item: Variant) -> Dictionary:
+	if not item is Dictionary or not item.get("reason") is String:
+		return {}
+	if item.reason not in ["defeat", "retry", "title", "exit"] and not (campaign and item.reason == "victory"):
 		return {}
 	if not item.get("time") is String or not item.get("version") is String or not item.get("timeline") is Array:
 		return {}
@@ -169,9 +218,13 @@ static func _clean_record(item: Variant) -> Dictionary:
 	if version.length() > 32 or not version.replace(".", "").is_valid_int():
 		return {}
 	var row := {"time": stamp, "version": version, "reason": item.reason, "timeline": []}
+	if item.timeline.size() > Recorder.MAX_WINDOWS:
+		return {}
+	if campaign:
+		return row if _copy_campaign(item, row) else {}
 	if not _copy_numbers(item, row, COUNTS, true) or not _copy_numbers(item, row, MEASURES, false):
 		return {}
-	if row.stage >= Campaign.FINAL_STAGE or item.timeline.size() > Recorder.MAX_WINDOWS or row.wrong_before > row.wrong:
+	if row.stage >= Campaign.STAGES.size() or row.wrong_before > row.wrong:
 		return {}
 	for field in ["timeline_start", "wrong_waiting"]:
 		if item.has(field) and not _copy_numbers(item, row, [field], true):

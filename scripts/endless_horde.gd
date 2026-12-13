@@ -61,7 +61,10 @@ var bank: Dictionary
 var deck: Array
 var mob_pool: Array = []
 var mob_bag: Array = []
+var elite_pool: Array = []
 var elite_bag: Array = []
+var bosses_only := false
+var _last_boss := ""
 var next_spawn := 0.0
 var arrivals: Array[float] = []
 var clean_words := 0
@@ -85,35 +88,57 @@ var active_seconds := 0.0
 var mean_keys := 3.5
 
 
-func _init(world: int, remembered_rate: float = 0.0) -> void:
-	has_history = remembered_rate > 0.0
-	if has_history:
-		measured_rate = remembered_rate
-		rate = 0.80 * remembered_rate
-	bank = CHARACTERS[world].duplicate()
+static func _character_bank(world: int) -> Dictionary:
+	var words: Dictionary = CHARACTERS[world].duplicate()
 	# 紙城只出逐字選定的題目，避免把「誰、地」等依語境讀音的字拆出來。
 	if world != WorldLexicon.PAPER_CITY:
 		for word: String in WorldLexicon.WORDS[world]:
 			var readings: PackedStringArray = WorldLexicon.WORDS[world][word].split(" ")
 			for index in word.length():
 				var glyph := word[index]
-				if not bank.has(glyph) and not WorldLexicon.CONTEXT_ONLY.contains(glyph):
-					bank[glyph] = readings[index]
-	for glyph: String in bank:
-		bank[glyph] = ReadingRules.resolve(glyph, bank[glyph], true)
+				if not words.has(glyph) and not WorldLexicon.CONTEXT_ONLY.contains(glyph):
+					words[glyph] = readings[index]
+	for glyph: String in words:
+		words[glyph] = ReadingRules.resolve(glyph, words[glyph], true)
+	return words
+
+
+func _init(world: int, remembered_rate: float = 0.0) -> void:
+	has_history = remembered_rate > 0.0
+	if has_history:
+		measured_rate = remembered_rate
+		rate = 0.80 * remembered_rate
+	bosses_only = world == Campaign.STAGES[Campaign.FINAL_STAGE].world
+	if bosses_only:
+		# 依既有屍潮讀音合併四區單字；不拆終戰長文，也不重複加權同一個字。
+		for district in CHARACTERS.size():
+			bank.merge(_character_bank(district))
+	else:
+		bank = _character_bank(world)
 	deck = bank.keys()
 	deck.shuffle()
+	if bosses_only:
+		elite_pool = Campaign.WALKING_BOSSES.keys()
+		return
 	for place in Campaign.STAGES:
 		if place.world == world:
 			mob_pool.append_array(place.kinds)
+	# 其他大關仍由三景共用小怪與快攻名單。
+	for walker: String in Campaign.WALKING_BOSSES:
+		var info: Dictionary = Campaign.WALKING_BOSSES[walker]
+		if info.world == world and info.boss_id not in Campaign.FINAL_FORMS:
+			elite_pool.append(walker)
 
 
 func kind(id: int) -> String:
-	if id % 10 == 0:
+	if bosses_only or id % 10 == 0:
 		if elite_bag.is_empty():
-			elite_bag = Campaign.WALKING_BOSSES.keys()
+			elite_bag = elite_pool.duplicate()
 			elite_bag.shuffle()
-		return elite_bag.pop_back()
+			if bosses_only and elite_bag.back() == _last_boss:
+				elite_bag.push_front(elite_bag.pop_back())
+		_last_boss = elite_bag.pop_back()
+		return _last_boss
 	if mob_bag.is_empty():
 		mob_bag = mob_pool.duplicate()
 		mob_bag.shuffle()
@@ -351,7 +376,7 @@ func take_hit(now: float) -> void:
 		recorder.record_rate(rate, measured_rate)
 
 
-func finished(keys: int, now: float, slack: float = 0.0) -> void:
+func finished(keys: int, now: float, slack: float = 0.0, effective_rate: float = 0.0) -> void:
 	clock = now
 	completed_words += 1
 	var sample := clampf(keys / maxf(active_seconds, 0.1), 0.18, 6.5)
@@ -371,7 +396,7 @@ func finished(keys: int, now: float, slack: float = 0.0) -> void:
 	if clean_words >= 6 and now >= next_burst_after:
 		begin_burst(now)
 	if active_seconds >= 0.10:
-		measured_rate = lerpf(measured_rate, sample, 0.18) if measured_rate > 0.0 else sample
+		measured_rate = clampf(effective_rate, 0.18, 6.5) if effective_rate > 0.0 else sample
 		_adjust_rate(keys, now, slack, sample, decision)
 	elif recorder:
 		decision.action = "skipped"
@@ -443,6 +468,9 @@ func reserve_time(enemies: Array, locked: int, entered: int, reason: String = "r
 		budget += remaining / speed
 		if locked < 0:
 			budget = maxf(budget, 2.1)
+		# 一旦出現正式攻擊預告，補位不能讓紅牌突然消失。
+		if reason == "refill" and enemy.seconds_left <= 1.25:
+			continue
 		if recorder and budget > enemy.seconds_left:
 			recorder.extended(budget - enemy.seconds_left, reason)
 		enemy.seconds_left = maxf(enemy.seconds_left, budget)

@@ -10,6 +10,7 @@
 [ext_resource type="Script" path="res://scripts/horde_report.gd" id="7"]
 [ext_resource type="Script" path="res://scripts/horde_alert.gd" id="8"]
 [ext_resource type="Script" path="res://scripts/stage_loading.gd" id="9"]
+[ext_resource type="Script" path="res://scripts/return_trip.gd" id="10"]
 
 [sub_resource type="ShaderMaterial" id="ActEntranceMaterial"]
 shader = ExtResource("6")
@@ -31,6 +32,10 @@ script = ExtResource("2")
 
 [node name="Audio" type="Node" parent="."]
 script = ExtResource("3")
+
+[node name="StageLoading" type="Node" parent="."]
+unique_name_in_owner = true
+script = ExtResource("9")
 
 [node name="Interface" type="CanvasLayer" parent="."]
 
@@ -125,24 +130,6 @@ focus_mode = 0
 mouse_default_cursor_shape = 2
 text = "暫停  Esc"
 
-[node name="Transit" type="PanelContainer" parent="Interface/Hud"]
-unique_name_in_owner = true
-anchor_left = 0.5
-anchor_right = 0.5
-anchor_top = 1.0
-anchor_bottom = 1.0
-offset_left = -110.0
-offset_right = 110.0
-offset_top = -60.0
-offset_bottom = -16.0
-theme_type_variation = &"StationPanel"
-mouse_filter = 2
-
-[node name="NextStop" type="Label" parent="Interface/Hud/Transit"]
-unique_name_in_owner = true
-horizontal_alignment = 1
-theme_type_variation = &"Amber"
-
 [node name="Bottom" type="PanelContainer" parent="Interface/Hud"]
 unique_name_in_owner = true
 anchor_left = 0.5
@@ -209,6 +196,14 @@ anchor_bottom = 1.0
 mouse_filter = 2
 color = Color(0.83, 0.13, 0.075, 0.0)
 
+[node name="ReturnTrip" type="Control" parent="Interface/Hud"]
+unique_name_in_owner = true
+visible = false
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+script = ExtResource("10")
+
 [node name="Overlay" type="ColorRect" parent="Interface/Hud"]
 unique_name_in_owner = true
 anchors_preset = 15
@@ -271,6 +266,12 @@ visible = false
 mouse_default_cursor_shape = 2
 text = "重新進站"
 
+[node name="WatchAgain" type="Button" parent="Interface/Hud/Overlay/Center/Card/Text/Actions"]
+unique_name_in_owner = true
+visible = false
+mouse_default_cursor_shape = 2
+text = "重看動畫"
+
 [node name="ToTitle" type="Button" parent="Interface/Hud/Overlay/Center/Card/Text/Actions"]
 unique_name_in_owner = true
 mouse_default_cursor_shape = 2
@@ -287,11 +288,3 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0.01, 0.028, 0.038, 0.93)
 script = ExtResource("7")
-
-[node name="StageLoading" type="Control" parent="Interface/Hud"]
-unique_name_in_owner = true
-visible = false
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-script = ExtResource("9")

@@ -20,7 +20,7 @@ func check_paper_waves(stage: int) -> String:
 		# 同一局遊戲連玩，等最後一隻抵達再清場，核對每隻的出場時間與方向。
 		var label := "%s replay %d: " % [place.code, trial + 1]
 		game.start(stage)
-		game.advance(2.5)
+		game.advance(game.travel_duration + 0.70)
 		game.advance(2 * interval + 0.36 + Game.WALK_IN_TIME - game.combat_time + 0.01)
 		if game.enemies.size() != 10 or place.kinds.size() != 4:
 			return label + "Expected ten enemies of four kinds"
@@ -101,7 +101,8 @@ func play_wave(stage: int, rate: float, trial: int) -> int:
 	timing.seed = 7800 + trial
 	var game := Game.new()
 	game.start(stage)
-	game.advance(2.5)
+	# 保留 v0.7.3 首次取牌的戰鬥秒數，換景長短不能改變模擬起點。
+	game.advance(game.travel_duration + (1.45 if stage == Game.PLATFORM_STAGE else 0.70))
 	for step in 360:
 		if game.state == "boss" or game.state == "defeat":
 			return game.hp

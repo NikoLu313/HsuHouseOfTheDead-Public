@@ -96,7 +96,7 @@ func check_bank(stage: int, bank: Dictionary, endless: bool) -> void:
 				game.start_horde(stage, word)
 			else:
 				game.start(stage, word)
-			game.advance(Game.WALK_IN_TIME + 0.01 if endless else 2.5)
+			game.advance(Game.WALK_IN_TIME + 0.01 + (0.0 if endless else game.travel_duration))
 			check(game.nearest_enemy().get("word") == word, "Missing opening: " + word)
 			type_keys(word, keys)
 			check(game.kills == 1, "Incomplete word: " + word)

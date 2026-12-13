@@ -35,7 +35,8 @@ func boot(saved := false) -> void:
 		check(Save.write(CHECKPOINT, main.save_path) == OK, "Cannot prepare checkpoint")
 	root.add_child(main)
 	main.loading.enabled = true
-	check(not main.loading.busy and not main.loading.visible, "Loading over the title")
+	check(not main.loading.busy and not (main.loading is CanvasItem), "Loading must not draw over the game")
+	check(not main.has_node("%Transit") and not main.has_node("%NextStop"), "Obsolete transit notice")
 
 
 func close_game() -> void:
@@ -61,7 +62,7 @@ func check_shaders() -> void:
 	var materials := [main.gallery.scenery, main.world._scenery]
 	for stage in Campaign.STAGES.size():
 		main.gallery._select_stage(stage)
-		main.world._pose_stage(stage, 0.0, 1.0)
+		main.world._pose_stage(stage)
 		for projected in [false, true]:
 			var material: ShaderMaterial = materials[int(projected)]
 			var shader := Scenery.shader_for(stage, projected)
@@ -111,25 +112,26 @@ func snapshot() -> Array:
 func finish_loading(label: String) -> void:
 	var loading = main.loading
 	var gallery: bool = main.gallery.is_visible_in_tree()
-	check(loading.busy and loading.visible, label + ": missing notice")
-	check(main.gallery.modulate.a == 0.0 if gallery else not main.world.visible,
-		label + ": heavy backdrop appeared with the first notice")
+	check(loading.busy, label + ": first draw not protected")
+	check(main.gallery.modulate.a == 1.0 if gallery else main.world.is_visible_in_tree(),
+		label + ": first frame hid the new scene")
+	var stage: int = main.gallery.stage if gallery else main.game.stage_index
+	var material: ShaderMaterial = main.gallery.scenery if gallery else main.world._scenery
+	check(material.get_shader_parameter("artwork") == Campaign.STAGES[stage].picture,
+		label + ": first frame showed the wrong backdrop")
+	if not gallery:
+		var entering: bool = main.game.state == "travel" and not main.game.entrance.is_empty()
+		check(main.get_node("%ActEntrance").visible == entering, label + ": wrong first entrance frame")
 	# headless 不會送出繪製訊號。同步模擬各幀，連同編譯完才送達的長幀一起驗。
-	for i in 4:
-		if not loading.busy:
-			break
+	for i in 2:
 		var before := snapshot()
 		try_input()
 		check(snapshot() == before and not main.get_node("%HordeReport").visible,
-			label + ": input leaked through the notice")
+			label + ": input leaked during first draw")
 		main._process(30.0)
 		check(snapshot() == before, label + ": game ran during loading")
 		loading.frame_presented()
-		if i == 0:
-			check(loading.busy, label + ": no separate frame for the notice")
-			check(main.gallery.modulate.a == 1.0 if gallery else main.world.visible,
-				label + ": did not draw the scene behind the notice")
-	check(not loading.busy and not loading.visible, label + ": notice never closed")
+		check(loading.busy == (i == 0), label + ": expected just the draw and input drain frames")
 	var ready := snapshot()
 	main._process(30.0)
 	check(snapshot() == ready, label + ": first long frame consumed play time")
@@ -156,7 +158,7 @@ func restart_campaign() -> void:
 	check(FileAccess.get_file_as_string(main.save_path) == saved, "Cancel changed the save")
 	start.pressed.emit()
 	dialog.get_ok_button().pressed.emit()
-	check(not dialog.visible, "Dialog covered the notice")
+	check(not dialog.visible, "Dialog covered the first scene")
 	finish_loading("Restart")
 	var g = main.game
 	check(g.state == "travel" and g.stage_index == 0 and g.travel_progress > 0.0, "Train did not start")
@@ -172,7 +174,7 @@ func restart_campaign() -> void:
 func continue_campaign() -> void:
 	boot(true)
 	main.title_menu.get_node("%ContinueGame").pressed.emit()
-	check(not main.audio.announcement.playing, "Started the intro cue behind the notice")
+	check(not main.audio.announcement.playing, "Started the intro cue during first draw")
 	finish_loading("Continue")
 	var g = main.game
 	check(main.audio.announcement.stream == main.audio.tones["printshop"], "Wrong intro cue")
@@ -212,7 +214,15 @@ func fresh_campaign() -> void:
 		main._process(g.BOSS_HURT_TIME + 0.01)
 	check(g.state == "travel" and g.stage_index == 1 and g.travel_progress == 0.0, "Missed next stage")
 	finish_loading("Next stage")
-	check(g.travel_progress > 0.0 and g.combat_time == 0.0, "Transition did not resume")
+	check(is_equal_approx(g.travel_progress, 0.2) and g.combat_time == 0.0, "Transition did not resume")
+	main._process(0.401)
+	check(g.state == "combat" and is_equal_approx(g.combat_time, 0.001), "Wrong handoff time")
+	key(KEY_A)
+	check(main.feedback_seconds == 0.0 and g.typed.is_empty(), "Stray key before first plate")
+	main._process(g.WALK_IN_TIME)
+	check(main.get_node("%Bottom").visible and not g.keys().is_empty(), "Missing first plate")
+	key(String(g.keys()[0]).to_upper().unicode_at(0))
+	check(g.target_id == 1, "First visible key blocked")
 	await close_game()
 
 

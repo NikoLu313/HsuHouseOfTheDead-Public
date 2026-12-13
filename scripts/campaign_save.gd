@@ -46,7 +46,7 @@ static func read_boss_history(path: String) -> Dictionary:
 static func read_story_history(path: String = PATH) -> Dictionary:
 	# 通關後同檔只保留閱讀紀錄，不再提供接關。舊版沒有此欄仍能接續。
 	var data: Variant = _read_dictionary(path).get("story_history")
-	var history := {"routes": [], "shown": {}, "completed": {}}
+	var history := {"routes": [], "shown": {}, "completed": {}, "ending_route": ""}
 	if data is Dictionary:
 		if data.get("routes") is Array:
 			for route in data.routes:
@@ -57,6 +57,17 @@ static func read_story_history(path: String = PATH) -> Dictionary:
 				for id in Campaign.BOSSES:
 					if data[key].get(id) is Array:
 						history[key][id] = data[key][id]
+		# v0.7 已分開保存正篇完成篇目與直接挑戰紀錄。只認正篇終印的有效路線。
+		# 舊檔的完成清單按首次完成順序排列，新檔另記最近通關的路線。
+		var final_id: String = Campaign.FINAL_FORMS[-1]
+		for passage in history.completed.get(final_id, []):
+			if not passage is String:
+				continue
+			for route in CampaignLexicon.STORY_ROUTES:
+				if passage == final_id + "/" + route:
+					history.ending_route = route
+					if data.get("ending_route") is String and data.ending_route == route:
+						return history
 	return history
 
 

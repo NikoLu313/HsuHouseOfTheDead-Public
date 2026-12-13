@@ -34,6 +34,38 @@ func capture(column: int, row: int) -> void:
 	sheet.blit_rect(frame, Rect2i(0, 0, 320, 200), Vector2i(column * 320, row * 200))
 
 
+func check_fade(id: String) -> void:
+	var g = main.game
+	var backdrop: ShaderMaterial = main.world._scenery
+	var camera: Camera3D = main.world.camera
+	var pose := camera.transform
+	var start: float = backdrop.get_shader_parameter("brightness")
+	check(not main.get_node("%ActEntrance").visible and not main.has_node("%Transit"), id + ": extra transit layer")
+	check(start > 0.0 and start < 0.5, id + ": first frame must show the scene dimly")
+	check(is_equal_approx(g.travel_duration, 0.5), id + ": fade duration")
+	main._process(0.25)
+	var middle: float = backdrop.get_shader_parameter("brightness")
+	check(start < middle and middle < 1.0, id + ": fade did not brighten")
+	g.pause()
+	main._process(2.0)
+	check(g.travel_progress == 0.5 and backdrop.get_shader_parameter("brightness") == middle,
+		id + ": pause moved fade")
+	g.resume()
+	main._process(0.249)
+	check(g.state == "travel" and g.combat_time == 0.0 and g.enemies.is_empty(), id + ": early combat")
+	check(camera.transform.is_equal_approx(pose), id + ": camera moved during fade")
+	main._process(0.002)
+	check(is_equal_approx(backdrop.get_shader_parameter("brightness"), 1.0), id + ": not fully lit")
+	if g.final_encounter:
+		check(g.state == "boss" and g.boss_phase == "intro" and g.enemies.is_empty(), id + ": final handoff")
+		check(main.audio.announcement.stream == main.audio.tones["printshop"], id + ": missing intro cue")
+	else:
+		check(g.state == "combat" and g.enemies.size() == 1 and is_equal_approx(g.combat_time, 0.001),
+			id + ": combat clock did not start after fade")
+		var cue := "travel" if g.stage_index < 3 else id
+		check(main.audio.announcement.stream == main.audio.tones[cue], id + ": arrival cue cut off")
+
+
 func run() -> void:
 	main = MainScene.instantiate()
 	root.add_child(main)
@@ -44,10 +76,10 @@ func run() -> void:
 		var place: Dictionary = Campaign.STAGES[stage]
 		main._start_level(stage, true)
 		if not ENTRIES.has(place.id):
-			check(not door.visible and main.get_node("%Transit").visible, place.id + ": ordinary transit")
+			check_fade(place.id)
 			continue
-		var seconds: float = main.game.ARRIVAL_TIME if place.id == "platform" else 1.8
-		check(door.visible and not main.get_node("%Transit").visible, place.id + ": entrance missing")
+		var seconds := 1.05 if place.id == "platform" else 1.8
+		check(door.visible and is_equal_approx(main.game.travel_duration, seconds), place.id + ": entrance timing")
 		check(door.material.get_shader_parameter("panel_art") == main.ENTRANCE_ART[ENTRIES[place.id]], place.id + ": wrong cabin")
 		check(main.world._scenery.get_shader_parameter("artwork") == place.picture, place.id + ": wrong backdrop on arrival")
 		await capture(column, 0)

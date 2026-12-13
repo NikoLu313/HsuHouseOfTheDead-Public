@@ -18,22 +18,24 @@ func run() -> void:
 			push_error("Missing Hsu mapping for key: " + key)
 			failures += 1
 	var bank_totals := {}
-	# 印刷所只有首領戰，其餘大關依實際小關名單連玩，沿用同一份補鍵進度。
-	for world in range(Game.Campaign.WORLDS.size() - 1):
+	# 印刷所一般模式直接進終戰，屍潮則由單景完成其他大關三景合計的 72 字。
+	for world in Game.Campaign.WORLDS.size():
 		for mode in ["campaign", "horde"]:
+			if mode == "campaign" and world == Game.STAGES[Game.Campaign.FINAL_STAGE].world:
+				continue
 			var worst := expected.size()
 			for trial in TRIALS:
 				seed(4600 + trial)
 				var seen := {}
 				var game := Game.new()
-				for stage in Game.Campaign.FINAL_STAGE:
+				for stage in Game.STAGES.size():
 					if Game.STAGES[stage].world != world:
 						continue
 					if mode == "horde":
 						game.start_horde(stage)
 					else:
 						game.start(stage)
-					var goal := 24 if mode == "horde" else 10
+					var goal := 10 if mode == "campaign" else (72 if stage == Game.Campaign.FINAL_STAGE else 24)
 					var defeated := 0
 					for tick in 1500:
 						if defeated == goal:

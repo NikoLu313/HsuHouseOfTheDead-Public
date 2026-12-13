@@ -55,8 +55,74 @@ func lock_and_tone() -> void:
 	check(g.state == "defeat" and g.hp == 0, "Idling should end a horde run")
 
 
+func check_cast(world: int) -> void:
+	var horde := Game.EndlessHorde.new(world)
+	var mobs := []
+	var bosses := []
+	for place in Game.STAGES:
+		if place.world == world:
+			mobs.append_array(place.kinds)
+			bosses.append(place.boss_id)
+	check(mobs.size() == 12 and bosses.size() == 3 and horde.elite_pool.size() == 3, "Incomplete act roster")
+	# 每大關連抽兩輪，每十隻一次快攻，三位首領各出場一次才重洗。
+	var remaining := []
+	for id in range(1, 61):
+		var kind := horde.kind(id)
+		if id % 10 != 0:
+			check(kind in mobs, "Wrong ordinary spawn: " + kind)
+			continue
+		var walker: Dictionary = Game.Campaign.WALKING_BOSSES.get(kind, {})
+		if remaining.is_empty():
+			remaining = bosses.duplicate()
+		check(walker.get("world") == world and walker.get("boss_id") in remaining,
+			"Wrong act or repeated fast spawn: " + kind)
+		remaining.erase(walker.get("boss_id"))
+
+
+func check_hard_cast() -> void:
+	var game := Game.new()
+	game.start_horde(Game.Campaign.FINAL_STAGE)
+	var horde := game.horde
+	check(horde != null and horde.bosses_only and not game.final_encounter, "Hard horde opened the campaign finale")
+	if horde == null:
+		return
+	check(horde.mob_pool.is_empty() and horde.elite_pool.size() == 15, "Wrong hard mode cast")
+	var union := {}
+	for world in Game.EndlessHorde.CHARACTERS.size():
+		var local := Game.EndlessHorde.new(world)
+		check(not local.bosses_only, "Regular horde became hard mode")
+		for glyph in local.bank:
+			check(horde.bank.get(glyph) == local.bank[glyph], "Changed single-character reading: " + glyph)
+		union.merge(local.bank)
+	check(horde.bank.size() == union.size(), "Unexpected printshop character")
+	var first: Dictionary = game.enemies[0]
+	var ordinary := first.duplicate()
+	ordinary.kind = Game.STAGES[0].kinds[0]
+	var normal_time := horde.arrival_budget(ordinary, [])
+	var last := ""
+	for cycle in 8:
+		var seen := {}
+		for i in 15:
+			var id := cycle * 15 + i + 1
+			var kind: String = first.kind if id == 1 else horde.kind(id)
+			check(kind != last and not seen.has(kind), "Duplicate hard spawn: " + kind)
+			seen[kind] = true
+			last = kind
+			var elite := first.duplicate()
+			elite.kind = kind
+			check(is_equal_approx(normal_time, horde.arrival_budget(elite, []) * 1.18),
+				"Not a fast attacker: " + kind)
+		for walker in Game.Campaign.WALKING_BOSSES:
+			check(seen.has(walker), "Missing hard spawn: " + walker)
+	game.advance(600)
+	check(game.state == "defeat" and game.hp == 0, "Printshop did not reach defeat")
+	game.start(Game.Campaign.FINAL_STAGE)
+	check(game.final_encounter and game.horde == null, "Hard mode leaked into the finale")
+
+
 func play(stage: int, speed: float, slowdown: bool, remembered: float = 0.0) -> float:
 	var g := Game.new()
+	var hard := stage == Game.Campaign.FINAL_STAGE
 	g.remembered_horde_rate = remembered
 	g.start_horde(stage)
 	var kinds := {}
@@ -78,7 +144,11 @@ func play(stage: int, speed: float, slowdown: bool, remembered: float = 0.0) -> 
 			if enemy.slot < 0:
 				continue
 			if Game.Campaign.WALKING_BOSSES.has(enemy.kind):
-				bosses[enemy.kind] = true
+				var walker: Dictionary = Game.Campaign.WALKING_BOSSES[enemy.kind]
+				if not hard:
+					check(walker.world == Game.STAGES[stage].world and walker.boss_id not in Game.Campaign.FINAL_FORMS,
+						"Walking boss from another act: " + enemy.kind)
+				bosses[walker.boss_id] = true
 			else:
 				kinds[enemy.kind] = true
 				check(enemy.kind in g.horde.mob_pool, "Monster from another act")
@@ -88,14 +158,90 @@ func play(stage: int, speed: float, slowdown: bool, remembered: float = 0.0) -> 
 		check(g.horde.rate - old_rate <= 0.12001, "Pace jumped after a single input")
 		if g.kills == 44 and g.target_id == -1:
 			before_slowdown = g.horde.rate
-	var expected_kinds := 12 if Game.STAGES[stage].world == 3 else 9
-	check(kinds.size() == expected_kinds and bosses.size() == Game.Campaign.WALKING_BOSSES.size(), "Incomplete act or walking boss roster")
+	if hard:
+		check(kinds.is_empty() and bosses.size() == 15, "Hard mode must field all fifteen bosses")
+	else:
+		check(kinds.size() == 12 and bosses.size() == 3, "Incomplete act or walking boss roster")
 	check(g.kills == 72 and g.hp == 3, "Unavoidable damage at stage %d, %.2f keys/s" % [stage, speed])
 	if slowdown:
 		check(g.horde.rate < before_slowdown * 0.6, "Pace stayed high after slowing down")
 	if speed >= 3.0:
 		check(max_slots == 4, "Fast typist never saw a full front row")
 	return g.horde.rate
+
+
+func click_choice(option: Button) -> void:
+	await process_frame
+	await process_frame
+	for down in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = option.get_global_rect().get_center()
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = down
+		root.push_input(event, true)
+
+
+func check_hard_picker(main) -> void:
+	var menu: Control = main.title_menu
+	var grid: GridContainer = menu.get_node("%HordeChoices")
+	var hard: Button = menu.get_node("%HordeHard")
+	var g: Game = main.game
+	var place: Dictionary = Game.STAGES[Game.Campaign.FINAL_STAGE]
+	check(hard.is_visible_in_tree() and hard.get_node("Preview").texture == place.picture,
+		"Missing printshop preview")
+	var caption: String = hard.get_node("Caption").text
+	var detail: String = hard.get_node("Detail").text
+	check(place.name in caption and "困難" in caption and "15 名 BOSS" in detail and "全員快攻" in detail,
+		"Missing printshop difficulty or roster")
+	check(caption in hard.accessibility_name and hard.get_node("Key").text == "H", "Missing printshop shortcut")
+	for column in grid.columns:
+		var option: Button = grid.get_child(grid.get_child_count() - grid.columns + column)
+		option.grab_focus()
+		menu.handle_key(KEY_DOWN)
+		check(root.gui_get_focus_owner() == hard, "Down did not reach hard mode")
+		menu.handle_key(KEY_UP)
+		check(root.gui_get_focus_owner() == option, "Up lost the previous column")
+	menu.handle_key(KEY_DOWN)
+	menu.handle_key(KEY_DOWN)
+	check(root.gui_get_focus_owner() == menu.get_node("%HordeBack"), "Down did not reach the header")
+	menu.handle_key(KEY_UP)
+	check(root.gui_get_focus_owner() == hard, "Header did not return to hard mode")
+	menu.handle_key(KEY_ENTER)
+	if g.horde == null or g.stage_index != Game.Campaign.FINAL_STAGE:
+		check(false, "Enter did not start hard horde")
+		return
+	main._process(1.0 / 60.0)
+	check(g.state == "combat" and main.world._station == Game.Campaign.FINAL_STAGE
+		and place.name in main.get_node("%Stop").text, "Printshop opened the wrong encounter")
+	main._retry_checkpoint()
+	check(g.horde != null and g.stage_index == Game.Campaign.FINAL_STAGE, "Printshop retry changed map")
+	main._return_to_title()
+	menu.open_horde_picker()
+	check(root.gui_get_focus_owner() == hard, "Forgot last printshop selection")
+	menu.handle_key(KEY_RIGHT)
+	check(root.gui_get_focus_owner() == grid.get_child(0), "Hard mode did not wrap to first stage")
+	var shortcut := InputEventKey.new()
+	shortcut.physical_keycode = KEY_H
+	shortcut.pressed = true
+	main._input(shortcut)
+	check(g.horde != null and g.stage_index == Game.Campaign.FINAL_STAGE and g.horde.bosses_only,
+		"H did not start hard horde")
+	main._process(1.6)
+	check("困難屍潮" in main.get_node("%Stop").text and not main.plates.is_empty(), "Missing hard horde HUD")
+	for plate in main.plates.values():
+		check(plate.get_node("%Key").text.begins_with("快攻 "), "Hard horde plate lost its fast spawn marker")
+	for key: String in g.keys():
+		main._process(0.25)
+		var event := InputEventKey.new()
+		event.physical_keycode = key.to_upper().unicode_at(0)
+		event.pressed = true
+		main._input(event)
+	check(g.kills == 1 and g.hp == 3 and g.state == "combat", "Cannot type the first printshop card")
+	main._return_to_title()
+	menu.open_horde_picker()
+	await click_choice(hard)
+	check(g.horde != null and g.stage_index == Game.Campaign.FINAL_STAGE, "Mouse did not start hard horde")
+	main._return_to_title()
 
 
 func check_picker(main) -> void:
@@ -146,15 +292,10 @@ func check_picker(main) -> void:
 	check(g.horde != null and g.stage_index == Game.Campaign.stage_for_id("paper-ferry"), "Keypad zero did not start paper ferry")
 	main._return_to_title()
 	start.pressed.emit()
-	await process_frame
-	await process_frame
+	await check_hard_picker(main)
+	start.pressed.emit()
 	var wharf: Button = grid.get_child(Game.Campaign.stage_for_id("wharf"))
-	for down in [true, false]:
-		var event := InputEventMouseButton.new()
-		event.position = wharf.get_global_rect().get_center()
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.pressed = down
-		root.push_input(event, true)
+	await click_choice(wharf)
 	check(g.horde != null and g.stage_index == Game.Campaign.stage_for_id("wharf"), "Mouse did not start wharf")
 
 
@@ -256,6 +397,9 @@ func check_motion(world: World) -> void:
 
 
 func run() -> void:
+	for world in range(Game.Campaign.WORLDS.size() - 1):
+		check_cast(world)
+	check_hard_cast()
 	check_burst()
 	var retry := Game.new()
 	var drawn := {}
@@ -280,12 +424,12 @@ func run() -> void:
 	check(model.horde.recent_arrivals(model.combat_time + 10.0) == 0, "Stale arrival counter")
 	for trial in 4:
 		seed(42042 + trial)
-		for stage in Game.Campaign.FINAL_STAGE:
+		for stage in Game.STAGES.size():
 			var slow := play(stage, 0.65, false)
 			var fast := play(stage, 3.8, false)
 			check(fast > 2 * slow, "Speed estimates did not distinguish players")
 			play(stage, 3.8, true)
 			play(stage, 0.65, false, 4.0)
 	await ui()
-	print("Endless horde: ", Game.Campaign.FINAL_STAGE, " backgrounds x 4 typing profiles x 4 seeds, 72 kills each; failures = ", failures)
+	print("Endless horde: ", Game.STAGES.size(), " backgrounds x 4 typing profiles x 4 seeds, 72 kills each; failures = ", failures)
 	quit(1 if failures else 0)

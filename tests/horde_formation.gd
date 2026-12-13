@@ -83,6 +83,81 @@ func tick(seconds: float) -> void:
 		main._process(1.0 / 60.0)
 
 
+func floor_ratio(cam: Camera3D, point: Vector3) -> float:
+	return cam.unproject_position(point).y / cam.get_viewport().get_visible_rect().size.y
+
+
+func check_contact_routes() -> void:
+	# 保留這一景兩翼實際的起點、路線與地面標記。奇偶各走七個序號，覆蓋全部錯步節奏。
+	var cam: Camera3D = main.world.camera
+	for flank in 2:
+		var enemy: Dictionary = main.game.enemies[flank].duplicate()
+		if enemy.slot < 0:
+			check(false, "Missing lit flank on approach")
+			continue
+		for step in 7:
+			enemy.id = 1 + flank + step * 2
+			var tag := "%s #%d" % [Game.STAGES[main.game.stage_index].id, enemy.id]
+			enemy.progress = 0.995
+			var before := floor_ratio(cam, main.world._horde_pose(enemy).origin)
+			enemy.progress = 1.0
+			var contact := floor_ratio(cam, main.world._horde_pose(enemy).origin)
+			check(before >= 0.99 and before < contact, "%s last step at %.4f" % [tag, before])
+			check(absf(contact - 1.0) < 0.0001, "%s wrong contact height %.4f" % [tag, contact])
+
+
+func check_signal_contact() -> void:
+	# 從新局重現 1-2 右側第十隻號誌官。每秒四鍵清掉其他怪，保留實際補位與計時。
+	var trial := Main.instantiate()
+	var path := "user://verify-signal-contact-%d.json" % OS.get_process_id()
+	trial.horde_speed_path = path
+	root.add_child(trial)
+	trial.set_process(false)
+	trial.loading.enabled = false
+	var g: Game = trial.game
+	g.remembered_horde_rate = 1.8
+	seed(325)
+	trial._start_horde(Game.Campaign.stage_for_id("last-train"))
+	var cam: Camera3D = trial.world.camera
+	var dt := 1.0 / 60.0
+	var reached := false
+	for frame in range(1, 2161):
+		trial._process(dt)
+		if g.hp < 3:
+			break
+		if frame % 15 == 0:
+			var card := g.suggested_target()
+			if not card.is_empty() and card.id != 10:
+				check(g.press(g.keys()[g.typed.size()]), "Signal approach rejected a key")
+				trial._process(0.0)
+		var lead := g.attacking_enemy()
+		if lead.get("id") != 10 or g.seconds_left(lead) > dt:
+			continue
+		reached = true
+		check(lead.kind == "semaphore_walker" and lead.route_to > 0.8, "Expected the rightmost signal chief")
+		var actor: Node3D = trial.world._actors[lead.id]
+		var before := floor_ratio(cam, actor.global_position)
+		var start := g.combat_time
+		var due := start + g.seconds_left(lead)
+		trial._process(dt)
+		var hit := floor_ratio(cam, actor.global_position)
+		check(g.hp == 2 and is_equal_approx(g.combat_time, start + dt) and is_equal_approx(lead.get("contact_at", -1.0), due),
+			"Signal contact changed hit timing")
+		check(absf(before - 1.0) < 0.01 and absf(hit - 1.0) < 0.015,
+			"Signal chief missed screen bottom before or during damage: %.4f, %.4f" % [before, hit])
+		for i in 10:
+			trial._process(dt)
+		var after := floor_ratio(cam, actor.global_position)
+		check(g.hp == 2 and after < hit - 0.03 and is_equal_approx(g.combat_time, start + 11.0 * dt),
+			"Signal chief did not recoil while play continued")
+		print("Signal chief #10 floor before / hit / recoil: ", [before, hit, after], " hit at ", due)
+		break
+	check(reached, "Signal chief #10 never reached its contact frame")
+	trial.queue_free()
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
 func check_approach(stage: int) -> void:
 	# Track both flanks from the last unlit frame through promotion into the approach.
 	var place: Dictionary = Game.Campaign.STAGES[stage]
@@ -150,7 +225,7 @@ func check_refills() -> void:
 	var full := 0
 	var samples := 0
 	var longest_gap := 0.0
-	for stage in Game.Campaign.FINAL_STAGE:
+	for stage in Game.STAGES.size():
 		var game := Game.new()
 		seed(317 + stage)
 		game.start_horde(stage)
@@ -181,9 +256,108 @@ func check_refills() -> void:
 	check(fraction >= 0.95 and longest_gap <= 4.0, "Frequent or prolonged empty slots with a waiting crowd")
 
 
+func check_signal_chief() -> void:
+	# 1-2 第十隻的最外線。號誌官與站長的 26 格逐列量測輪廓與接地線，含左右鏡像。
+	var world = main.world
+	var cam: Camera3D = world.camera
+	var width := cam.get_viewport().get_visible_rect().size.x
+	for aspect in [1.6, 1.64, 1.78, 2.33]:
+		var left: float = world._walker_landing(0.14, aspect)
+		var right: float = world._walker_landing(0.86, aspect)
+		check(is_equal_approx(left, 1.0 - right), "Asymmetric edge lanes")
+		check(left <= 0.21501 and right >= 0.78499, "Fast spawn crowded its neighbor")
+		check(is_equal_approx(world._walker_landing(0.61, aspect), 0.61), "Changed inner lane")
+	for kind: String in ["semaphore_walker", "midnight_walker"]:
+		var actor := preload("res://scripts/station_creature.gd").new()
+		world.add_child(actor)
+		actor.setup(kind, 10)
+		var figure := actor._figure
+		var atlas := figure.texture.get_image()
+		check(figure.hframes == 13 and figure.vframes == 2 and atlas.get_size() == Vector2i(2288, 352),
+			kind + " expected 26 frames of 176 px")
+		var margin := INF
+		for side in [-1, 1]:
+			var enemy := {"kind": kind, "slot": 0, "id": 10, "berth": 0, "entry_time": 0.0,
+				"revealed_at": 5.0, "side": side, "route_from": 0.5 + side * 0.353,
+				"route_to": 0.5 + side * 0.36, "progress": 1.0}
+			actor.face_right(side < 0)
+			check(figure.flip_h == (side > 0), kind + " mirrored away from the player")
+			var pose: Transform3D = world._horde_pose(enemy)
+			actor.transform = world._limit_actor_motion(pose, pose, 0.0)
+			for cell in 26:
+				var start := Vector2i(cell % 13, floori(cell / 13.0)) * 176
+				var bottom := -1
+				for y in 176:
+					for x in 176:
+						if atlas.get_pixel(start.x + x, start.y + y).a < 0.1:
+							continue
+						bottom = y
+						var edge := Vector3(side * (88 - x), 88 - y, 0) * figure.pixel_size
+						var pixel := cam.unproject_position(figure.to_global(edge))
+						margin = minf(margin, pixel.x if side < 0 else width - pixel.x)
+						break
+				check(bottom == 172 and absf(figure.position.y + (88 - bottom) * figure.pixel_size) < 0.01,
+					"%s off floor, frame %d" % [kind, cell])
+		check(margin > 0.0, "%s clipped at edge by %.1f pixels" % [kind, -margin])
+		print(kind, " smallest outer margin (px): ", margin)
+		actor.free()
+
+
+func check_printshop_flanks() -> void:
+	# 取每列最外側實際像素，確認機甲蓄勢、揮拳及其他角色完整動作都能留在畫面裡。
+	var world = main.world
+	var cam: Camera3D = world.camera
+	var view := cam.get_viewport().get_visible_rect().size
+	var nearest := INF
+	for kind: String in Game.Campaign.WALKING_BOSSES:
+		var actor := preload("res://scripts/station_creature.gd").new()
+		world.add_child(actor)
+		actor.setup(kind, 1)
+		var figure := actor._figure
+		var atlas := figure.texture.get_image()
+		var size := atlas.get_size() / Vector2i(figure.hframes, figure.vframes)
+		var edges := {}
+		for cell in figure.hframes * figure.vframes:
+			var start := Vector2i(cell % figure.hframes, floori(float(cell) / figure.hframes)) * size
+			for y in size.y:
+				for x in size.x:
+					if atlas.get_pixel(start.x + x, start.y + y).a < 0.1:
+						continue
+					edges[y] = mini(edges.get(y, size.x), x)
+					break
+		var outline: Array[Vector3] = []
+		for y in edges:
+			outline.append(Vector3(edges[y] - 0.5 * size.x, 0.5 * size.y - y, 0) * figure.pixel_size)
+		check(not outline.is_empty(), "Missing printshop art: " + kind)
+		for sample in main.game.enemies:
+			var enemy: Dictionary = sample.duplicate()
+			var side: int = enemy.side
+			enemy.kind = kind
+			if enemy.slot >= 0:
+				enemy.route_to = 0.14 if side < 0 else 0.86
+				enemy.progress = 1.0
+			else:
+				enemy.entry_time = main.game.combat_time - 8.0
+			actor.face_right(side < 0)
+			var pose: Transform3D = world._horde_pose(enemy)
+			actor.transform = world._limit_actor_motion(pose, pose, 0.0)
+			if enemy.slot >= 0:
+				check(absf(floor_ratio(cam, actor.global_position) - 1.0) < 0.0001, "Short approach: " + kind)
+			var margin := INF
+			for edge in outline:
+				var pixel := cam.unproject_position(figure.to_global(Vector3(-side * edge.x, edge.y, 0)))
+				margin = minf(margin, pixel.x if side < 0 else view.x - pixel.x)
+			nearest = minf(nearest, margin)
+			check(margin > 0.0, "Printshop clipped %s at berth %d on side %d by %.1f px" % [kind, enemy.berth, side, -margin])
+		actor.free()
+	print("Printshop smallest outer margin (px): ", nearest)
+
+
 func run() -> void:
 	check_crossing()
 	check_refills()
+	check_signal_contact()
+	await process_frame
 	main = Main.instantiate()
 	main.horde_speed_path = "user://verify-formation-%d.json" % OS.get_process_id()
 	root.add_child(main)
@@ -193,13 +367,16 @@ func run() -> void:
 		check(main.game.horde != null and main.game.stage_index == Game.Campaign.stage_for_id("gate"), "Gate practice entry failed")
 	if "--horde-wharf" in OS.get_cmdline_user_args():
 		check(main.game.horde != null and main.game.stage_index == Game.Campaign.stage_for_id("wharf"), "Wharf practice entry failed")
-	for stage in Game.Campaign.FINAL_STAGE:
+	for stage in Game.STAGES.size():
 		seed(314 + stage)
 		main.world.reset()
 		main.game.start_horde(stage)
 		var gate := stage == Game.Campaign.stage_for_id("gate")
 		var capture := "--capture-formation" in OS.get_cmdline_user_args()
 		tick(1.6)
+		check_contact_routes()
+		if stage == Game.Campaign.stage_for_id("last-train"):
+			check_signal_chief()
 		var early_pins := {}
 		for enemy in main.game.enemies:
 			if enemy.slot >= 0:
@@ -241,6 +418,8 @@ func run() -> void:
 		tick(1.9)
 		check(g.enemies.size() == g.horde.QUEUE_LIMIT, "Burst did not fill all 30 positions")
 		inspect(stage)
+		if stage == Game.Campaign.FINAL_STAGE:
+			check_printshop_flanks()
 	for stage in Game.Campaign.FINAL_STAGE:
 		var place: Dictionary = Game.Campaign.STAGES[stage]
 		if place.world == 0 or place.id == "wharf" or place.world == 3:
@@ -249,5 +428,5 @@ func run() -> void:
 	main.queue_free()
 	await process_frame
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://verify-formation-%d.json" % OS.get_process_id()))
-	print("Horde formation, ", Game.Campaign.FINAL_STAGE, " stages before and after replacement: ", failures, " failures")
+	print("Horde formation, ", Game.STAGES.size(), " stages before and after replacement: ", failures, " failures")
 	quit(1 if failures else 0)

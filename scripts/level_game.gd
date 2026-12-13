@@ -22,7 +22,9 @@ const Lexicon := preload("res://scripts/station_lexicon.gd")
 const Campaign := preload("res://scripts/campaign.gd")
 const CampaignLexicon := preload("res://scripts/campaign_lexicon.gd")
 const EndlessHorde := preload("res://scripts/endless_horde.gd")
+const TypingPace := preload("res://scripts/typing_pace.gd")
 const HordeRecorder := preload("res://scripts/horde_recorder.gd")
+const CampaignRecorder := preload("res://scripts/campaign_recorder.gd")
 const ReadingRules := preload("res://scripts/reading_rules.gd")
 const STAGES := Campaign.STAGES
 const PLATFORM_STAGE := 0
@@ -30,8 +32,11 @@ const SIGNAL_STAGE := 1
 const MIDNIGHT_STAGE := 2
 const CLOCK_BONUS := 1.5
 const ARRIVAL_TIME := 1.05
+const ACT_ENTRANCE_TIME := 1.8
+const STAGE_FADE_TIME := 0.5
 const WALK_IN_TIME := 0.62
 const KNOCKBACK_SECONDS := 0.10 / 0.046 # 1-1 打完一字所爭取的時間。
+const INTERRUPT_RESERVE := 3.4 # 已鎖定同一隻，不把每個字當成重新選敵。
 const ATTACK_HANDOFF_SECONDS := 1.6
 const KILL_HANDOFF_SECONDS := 2.5
 const LOCK_IDLE_SECONDS := 2.8
@@ -58,6 +63,11 @@ var approach_seconds: float:
 	get: return STAGES[stage_index].get("approach_seconds", 0.0)
 var entrance: String:
 	get: return STAGES[stage_index].get("entrance", "")
+var travel_duration: float:
+	get:
+		if entrance.is_empty():
+			return STAGE_FADE_TIME
+		return ARRIVAL_TIME if stage_index == PLATFORM_STAGE else ACT_ENTRANCE_TIME
 var stop_index: int:
 	get: return STAGES[stage_index].stop
 var stage_kills := 0
@@ -86,7 +96,7 @@ var boss_cards: Array[Dictionary] = []
 var second_card_delay := 0.0
 
 var final_encounter: bool:
-	get: return stage_index == Campaign.FINAL_STAGE
+	get: return stage_index == Campaign.FINAL_STAGE and horde == null
 var boss_id: String:
 	get: return Campaign.FINAL_FORMS[boss_form] if final_encounter else STAGES[stage_index].boss_id
 var split_order: bool:
@@ -99,7 +109,11 @@ var remembered_horde_rate := 0.0
 var horde: EndlessHorde
 var record_horde := false
 var recorder: HordeRecorder
+var record_campaign := false
+var campaign_recorder: CampaignRecorder
 var combat_time := 0.0
+var pace := TypingPace.new()
+var group_interval := 0.0
 var _last_progress_at := 0.0
 var _longest_prefix := 0
 var spawn_times: Array[float] = []
@@ -140,7 +154,7 @@ func start(first_stage: int = PLATFORM_STAGE, opening_word: String = "", practic
 
 
 func start_horde(stage: int, opening_word: String = "") -> void:
-	if stage < 0 or stage >= Campaign.FINAL_STAGE:
+	if stage < 0 or stage >= STAGES.size():
 		push_error("Invalid horde stage: %d" % stage)
 		return
 	_reset_round("horde", stage)
@@ -165,10 +179,16 @@ func restore(point: Dictionary, practice: bool = false) -> void:
 
 
 func _reset_round(next_state: String, stage: int, point: Dictionary = {}, practice: bool = false, repeat: bool = false) -> void:
+	# 同一輪跨景保留近期樣本。重玩、接關和切模式重新量，首領長文不參與。
+	pace = TypingPace.new()
+	campaign_recorder = null
 	loop_boss = repeat
 	story_route = ""
 	if not practice and next_state in ["travel", "boss"]:
 		story_route = _select_route(point, stage)
+		if record_campaign:
+			# 接關只帶入起點，不把存檔中的累積擊退或分數算進本輪。
+			campaign_recorder = CampaignRecorder.new(stage, point.get("form", 0), next_state == "boss")
 	hp = 3
 	kills = point.get("kills", 0)
 	score = point.get("score", 0)
@@ -215,6 +235,7 @@ func _enter_stage(stage: int, next_state: String, form: int = 0, saved_passage: 
 	boss_time_limit = 0.0
 	_opening_word = ""
 	spawn_times.clear()
+	group_interval = 0.0
 	if state in ["horde", "travel"] and not final_encounter:
 		var pool_id: int = -1 - int(STAGES[stage].world) if horde else int(STAGES[stage].world)
 		if not _practice_pools.has(pool_id):
@@ -223,9 +244,10 @@ func _enter_stage(stage: int, next_state: String, form: int = 0, saved_passage: 
 	if state == "travel" and not final_encounter:
 		var place: Dictionary = STAGES[stage]
 		var group_size: int = place.group_size
+		group_interval = place.group_interval * pace.spawn_factor()
 		for i in WAVE_SIZE:
 			var group := floori(float(i) / group_size)
-			spawn_times.append(group * place.group_interval + (i % group_size) * GROUP_STEP)
+			spawn_times.append(group * group_interval + (i % group_size) * GROUP_STEP)
 		_word_deck = _wave_bank().keys()
 		_word_deck.shuffle()
 		if not _recent_words.has(stage):
@@ -414,7 +436,7 @@ func _next_wave_word(used_keys: Dictionary, id: int) -> String:
 		return _opening_word
 	var bank := horde.bank if horde else _wave_bank()
 	var deck := horde.deck if horde else _word_deck
-	var long_count: int = STAGES[stage_index].long_words
+	var long_count: int = 0 if horde else STAGES[stage_index].long_words
 	var want_long := (id * long_count) % WAVE_SIZE < long_count
 	# 三字仍算長詞。限制的是場上整張牌，打剩一字也要等退場才空出名額。
 	var four_plus := 0
@@ -453,6 +475,24 @@ func _next_wave_word(used_keys: Dictionary, id: int) -> String:
 	return fallback if best.is_empty() else best
 
 
+func _retime_groups() -> void:
+	if horde or spawn_times.is_empty():
+		return
+	var place: Dictionary = STAGES[stage_index]
+	var interval: float = place.group_interval * pace.spawn_factor()
+	if is_equal_approx(interval, group_interval):
+		return
+	# 只調整未開始的組。當前組內的左右錯步固定，已經等過的時間不重算。
+	var size: int = place.group_size
+	var first := ceili((next_id - 1) / float(size)) * size
+	if first < WAVE_SIZE:
+		var left := maxf(0.0, spawn_times[first] - combat_time)
+		var next := combat_time + left * interval / group_interval
+		for i in range(first, WAVE_SIZE):
+			spawn_times[i] = next + floori((i - first) / float(size)) * interval + (i % size) * GROUP_STEP
+	group_interval = interval
+
+
 func _next_spawn_time() -> float:
 	if horde:
 		var limit := horde.QUEUE_LIMIT if horde.burst_left > 0 else horde.NORMAL_LIMIT
@@ -469,9 +509,7 @@ static func _idle_extra_walk(age: float) -> float:
 
 
 func seconds_left(enemy: Dictionary) -> float:
-	if horde:
-		return float(enemy.seconds_left)
-	var distance := (1.0 - float(enemy.progress)) * approach_seconds
+	var distance := _remaining(enemy)
 	if target_id <= 0 or enemy.id != target_id or distance <= KILL_HANDOFF_SECONDS:
 		return distance
 	# 預估繼續停手時的抵達時間。反解上面的路程，最後 2.5 秒保留原速及撲擊預告。
@@ -491,9 +529,42 @@ func seconds_left(enemy: Dictionary) -> float:
 
 # 判傷、撲擊動作與危險提示共用同一隻怪。按鍵選敵仍按各牌的首鍵找。
 func attacking_enemy() -> Dictionary:
-	if not horde and target_id > 0:
+	if target_id > 0:
 		return target()
 	return nearest_enemy()
+
+
+func _remaining(enemy: Dictionary) -> float:
+	return float(enemy.seconds_left) if horde else (1.0 - float(enemy.progress)) * approach_seconds
+
+
+func _handoff(exclude: int = -1) -> void:
+	# 下一張牌首次可選時才開始計時。一次算好，不把緩衝加在原有的長倒數上。
+	for enemy in enemies:
+		if enemy.slot < 0 or enemy.id == exclude:
+			continue
+		var keys_left := keys_for_enemy(enemy).size()
+		var delay := pace.handoff_seconds(keys_left, KILL_HANDOFF_SECONDS)
+		if _remaining(enemy) >= delay:
+			continue
+		if horde:
+			enemy.seconds_left = delay
+		else:
+			# 距離換算的倒數可增加，但站在眼前的怪不會被送回後排。
+			enemy.close_pressure = true
+			enemy.progress = 1.0 - delay / approach_seconds
+
+
+func _approach(enemy: Dictionary, leading: bool, step: float, extra_walk: float) -> void:
+	var left := _remaining(enemy)
+	var move := step + extra_walk if leading else minf(step, maxf(0.0, left - ATTACK_HANDOFF_SECONDS))
+	if horde:
+		enemy.seconds_left = maxf(0.0, left - move)
+		enemy.progress = lerpf(enemy.progress, 1.0, minf(1.0, move / maxf(left, 0.000001)))
+		# 讓候攻者守住已走過的地面，補秒不令角色倒走。
+		enemy.closest_time = minf(enemy.get("closest_time", INF), enemy.seconds_left)
+	else:
+		enemy.progress = minf(1.0, enemy.progress + move / approach_seconds)
 
 
 func advance(delta: float) -> void:
@@ -503,8 +574,10 @@ func advance(delta: float) -> void:
 		_advance_boss(delta)
 		return
 	if state == "travel":
-		var duration := ARRIVAL_TIME if stage_index == PLATFORM_STAGE else 1.8
+		var duration := travel_duration
 		var remaining := (1.0 - travel_progress) * duration
+		if campaign_recorder:
+			campaign_recorder.elapse(minf(delta, remaining), false)
 		if delta < remaining:
 			travel_progress += delta / duration
 			return
@@ -533,7 +606,8 @@ func advance(delta: float) -> void:
 			step = minf(step, maxf(0, contact))
 			if horde:
 				horde.active_seconds += step
-			elif target_id > 0 and contact > KILL_HANDOFF_SECONDS:
+			pace.advance(step)
+			if target_id > 0 and contact > KILL_HANDOFF_SECONDS:
 				var age := combat_time - _last_progress_at
 				var accelerating := minf(step, contact - KILL_HANDOFF_SECONDS)
 				extra_walk = _idle_extra_walk(age + accelerating) - _idle_extra_walk(age)
@@ -542,30 +616,25 @@ func advance(delta: float) -> void:
 			horde.clock = combat_time
 		if recorder:
 			recorder.advance(combat_time, step, not front.is_empty())
+		elif campaign_recorder:
+			campaign_recorder.elapse(step, not front.is_empty())
 		delta -= step
 		for enemy in enemies:
 			if enemy.slot >= 0:
-				# 同時到達前排的怪物依次出手。接替者必須留出看清撲擊的時間。
-				if horde:
-					var remaining: float = enemy.seconds_left
-					enemy.seconds_left = maxf(0.0, remaining - step)
-					enemy.progress = lerpf(enemy.progress, 1.0, minf(1.0, step / maxf(remaining, 0.000001)))
-				elif is_same(enemy, front):
-					enemy.progress = minf(1.0, enemy.progress + (step + extra_walk) / approach_seconds)
-				else:
-					# 鎖定瞬間已過警戒線的怪先停住，等擊殺才一次補足接手時間。
-					var reserve := KILL_HANDOFF_SECONDS if target_id > 0 else ATTACK_HANDOFF_SECONDS
-					var limit := maxf(enemy.progress, 1.0 - reserve / approach_seconds)
-					enemy.progress = minf(limit, enemy.progress + step / approach_seconds)
+				_approach(enemy, is_same(enemy, front), step, extra_walk)
 		var spawned := combat_time + 0.00001 >= spawn_at
 		if spawned:
 			_spawn_enemy()
 		if _fill_front() or spawned:
 			changed.emit()
-		if front.is_empty() or (float(front.seconds_left) > 0.00001 if horde else seconds_left(front) > 0.000001):
+		if front.is_empty() or _remaining(front) > 0.000001:
 			continue
 
+		# 同一個事件驅動扣血和撲擊末格。退場位置只改出手者。
+		front.contact_at = combat_time
 		hp -= 1
+		pace.hit()
+		_retime_groups()
 		var rate_before_hit := horde.rate if horde else 0.0
 		if horde:
 			horde.break_streak("hit")
@@ -574,25 +643,19 @@ func advance(delta: float) -> void:
 			target_id = -1
 			typed.clear()
 		else:
-			for other in enemies:
-				if other.slot < 0:
-					continue
-				var pushed := 0.24 if other.id == front.id else maxf(0.0, other.progress - 0.12)
-				if horde:
-					# Recoil in depth. Keep the current horizontal position and the
-					# reserved destination when starting the next approach segment.
-					other.route_from = (horde.route_x(other) - pushed * other.route_to) / (1.0 - pushed)
-				other.progress = pushed
-				if not horde:
-					other.erase("close_pressure")
+			front.progress = 0.24
+			front.erase("close_pressure")
+			front.erase("closest_time")
 			if horde:
 				horde.take_hit(combat_time)
-				for enemy in enemies:
-					if enemy.slot >= 0:
-						enemy.seconds_left = (1.0 - float(enemy.progress)) * horde.travel_seconds(Campaign.WALKING_BOSSES.has(enemy.kind))
+				front.seconds_left = (1.0 - float(front.progress)) * horde.travel_seconds(Campaign.WALKING_BOSSES.has(front.kind))
 				horde.reserve_time(enemies, target_id, typed.size(), "hit")
+			if target_id == -1:
+				_handoff(front.id)
 		if recorder:
 			recorder.hit(rate_before_hit, horde.rate)
+		elif campaign_recorder:
+			campaign_recorder.hit()
 		hurt.emit()
 		changed.emit()
 
@@ -603,6 +666,8 @@ func intro_duration() -> float:
 
 func _start_boss(saved_passage: Variant = null) -> void:
 	state = "boss"
+	if campaign_recorder:
+		campaign_recorder.start_boss(boss_form)
 	boss_phase = "intro"
 	boss_phase_left = intro_duration()
 	boss_time_left = 0.0
@@ -736,6 +801,9 @@ func _next_boss_word() -> void:
 
 
 func _advance_boss(delta: float) -> void:
+	if campaign_recorder:
+		var playable := boss_phase == "word"
+		campaign_recorder.elapse(minf(delta, boss_time_left if playable else boss_phase_left), playable)
 	if boss_phase == "word":
 		boss_time_left = maxf(0.0, boss_time_left - delta)
 		if boss_time_left > 0.0:
@@ -745,6 +813,8 @@ func _advance_boss(delta: float) -> void:
 					changed.emit()
 			return
 		hp -= 1
+		if campaign_recorder:
+			campaign_recorder.hit()
 		target_id = -1
 		typed.clear()
 		boss_phase = "bite"
@@ -867,11 +937,15 @@ func press(key: String) -> bool:
 	elif enemy.is_empty():
 		enemy = nearest_enemy(key)
 	var options := _matching_readings(enemy, typed + [key])
+	if state == "combat" and (not enemy.is_empty() or not nearest_enemy().is_empty()):
+		pace.key(not options.is_empty())
 	if horde:
 		horde.note_key(not options.is_empty())
 	if options.is_empty():
 		if recorder:
 			recorder.wrong_key(target_id == -1, nearest_enemy().is_empty())
+		elif campaign_recorder:
+			campaign_recorder.wrong_key(target_id == -1, state == "combat" and nearest_enemy().is_empty())
 		if horde:
 			horde.break_streak()
 		wrong.emit()
@@ -883,7 +957,8 @@ func press(key: String) -> bool:
 		_practice.last_pressed[key] = _practice.count
 	var syllable_done := typed.size() == _keys_for_reading(options[0]).size()
 	# 只認本字新達到的鍵數或完成一字。退格再打同一段、錯鍵和暫停都不刷新。
-	if state == "combat" and not horde and (newly_locked or syllable_done or typed.size() > _longest_prefix):
+	var advanced := newly_locked or syllable_done or typed.size() > _longest_prefix
+	if state == "combat" and advanced:
 		_last_progress_at = combat_time
 		_longest_prefix = 0 if syllable_done else typed.size()
 	# 取最後一鍵生效前的最短倒數，戰報開關不影響調速。
@@ -891,13 +966,20 @@ func press(key: String) -> bool:
 	var slack: float = urgent.seconds_left if horde else 0.0
 	if recorder:
 		recorder.correct_key(newly_locked, enemy.id == urgent.id, horde.active_seconds)
-	if horde and not syllable_done:
+	elif campaign_recorder:
+		campaign_recorder.accepted_key()
+	if horde and not syllable_done and advanced:
 		var slowed := horde.slowed_during_word(typed.size())
 		if slowed or newly_locked:
 			horde.reserve_time(enemies, target_id, typed.size(), "slow" if slowed else "lock")
 	if syllable_done:
+		if campaign_recorder:
+			campaign_recorder.character(typed.size(), state == "boss")
+		if state == "combat":
+			pace.finish(typed.size())
+			_retime_groups()
 		if horde:
-			horde.finished(typed.size(), combat_time, slack)
+			horde.finished(typed.size(), combat_time, slack, pace.measured_rate)
 			remembered_horde_rate = horde.measured_rate
 		typed.clear()
 		enemy.char_index += 1
@@ -924,6 +1006,9 @@ func _complete_boss_card() -> void:
 			second_card_delay = 0.0
 			return
 	boss_hp -= 1
+	# 四臂雙牌共用一句，兩張都完成才算。終戰每一型態各有一篇。
+	if campaign_recorder:
+		campaign_recorder.boss_line(boss_hp == 0)
 	if boss_hp == 0:
 		_finish_passage()
 	boss_phase = "hurt"
@@ -935,21 +1020,23 @@ func _complete_boss_card() -> void:
 func _strike_regular(enemy: Dictionary, eliminated: bool) -> void:
 	if not eliminated:
 		# 近身命中仍爭取原本的秒數，畫面只做受擊動作，不把整隻怪送回遠處。
-		if not horde and seconds_left(enemy) <= KILL_HANDOFF_SECONDS:
+		var left := _remaining(enemy)
+		var budget := left + KNOCKBACK_SECONDS
+		if left <= KILL_HANDOFF_SECONDS:
 			enemy.close_pressure = true
-		enemy.progress = maxf(0.0, enemy.progress - KNOCKBACK_SECONDS / approach_seconds)
+			# 打斷這一擊後，下一字可能從二鍵換成四鍵。僅補足差額，不重複加秒。
+			budget = maxf(budget, minf(INTERRUPT_RESERVE, pace.handoff_seconds(keys_for_enemy(enemy).size(), 0.0)))
+		enemy.progress = maxf(0.0, 1.0 - budget / approach_seconds)
 		struck.emit(enemy.id, false)
 		return
 	enemies.erase(enemy)
 	stage_kills += 1
+	if campaign_recorder:
+		campaign_recorder.mob_defeated()
 	target_id = -1
 	kills += 1
 	score += 100
-	if not horde:
-		var boundary := 1.0 - KILL_HANDOFF_SECONDS / approach_seconds
-		for survivor in enemies:
-			if survivor.slot >= 0:
-				survivor.progress = minf(survivor.progress, boundary)
+	_handoff()
 	# 場地仍在交戰時通知最後一名敵人的退場，接著才切頭目畫面。
 	struck.emit(enemy.id, true)
 	if horde:
@@ -965,8 +1052,12 @@ func _strike_regular(enemy: Dictionary, eliminated: bool) -> void:
 func backspace() -> bool:
 	if typed.is_empty() or not (state == "combat" or (state == "boss" and boss_phase == "word")):
 		return false
+	if state == "combat":
+		pace.backspace()
 	if recorder:
 		recorder.backspace()
+	elif campaign_recorder:
+		campaign_recorder.backspace()
 	if horde:
 		horde.break_streak("backspace")
 	typed.pop_back()

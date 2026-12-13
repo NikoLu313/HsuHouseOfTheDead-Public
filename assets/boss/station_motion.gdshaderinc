@@ -322,6 +322,8 @@ void pose(vec2 p, inout vec2 uv, inout vec3 glow, inout float light) {
 }
 
 #elif defined(MIDNIGHT_MASTER)
+uniform sampler2D dial_fractures : filter_linear, repeat_disable;
+
 void pose(vec2 p, inout vec2 uv, inout vec3 glow, inout float light) {
 	vec2 size_px = vec2(748.0, 470.0);
 	vec2 q = p * size_px;
@@ -341,14 +343,17 @@ void pose(vec2 p, inout vec2 uv, inout vec3 glow, inout float light) {
 	vec2 dial = q - vec2(378.0, 188.0);
 	float r = length(dial);
 	if (r < 157.0) {
-		// 碎紋從第一次擊中開始沿著四點鐘方向分叉。
-		float reach = smoothstep(0.0, 1.0, damage) * smoothstep(0.0, 11.0, dial.x)
-				* (1.0 - smoothstep(33.0 * damage, 40.0 * damage + 1.0, dial.x));
-		float crack = dial.y - 0.48 * dial.x - 8.0 * abs(fract(dial.x * 0.043) - 0.5);
-		float fork = crack + max(0.0, dial.x - 62.0) * 0.96;
-		float seam = min(abs(crack), abs(fork));
-		light *= 1.0 - 0.89 * reach * (1.0 - smoothstep(0.3, 1.4, seam));
-		glow += vec3(0.86, 0.54, 0.25) * reach * (1.0 - smoothstep(0.0, 1.0, abs(seam - 1.7))) * (0.41 + pulse);
+		// 沿原畫右下方的撞點分岔，暗縫單側有斷續的反光。秒針與齒輪在後面另畫。
+		if (damage > 0.0 && r < 151.0) {
+			vec3 glass = texture(dial_fractures, dial / 324.0 + 0.5).rgb;
+			if (glass.r > 0.01) {
+				float at = 4.0 * glass.b / glass.r;
+				float cover = glass.r * smoothstep(at, at + 0.18, damage) * (1.0 - smoothstep(145.0, 151.0, r));
+				vec3 facet = mix(vec3(0.085, 0.037, 0.016), vec3(1.0, 0.97, 0.84), smoothstep(0.04, 0.53, glass.g / glass.r));
+				light *= 1.0 - cover;
+				glow += facet * cover;
+			}
+		}
 		// 與 HUD 共用剩餘秒數，最後 0.10 秒跳格，首字加秒也會同步回撥。
 		float ticks = floor(remaining) + smoothstep(0.0, 0.10, fract(remaining));
 		float a = -0.104719755 * ticks;

@@ -29,6 +29,38 @@ func check_station(place: Dictionary, ids: Array, rear: Dictionary, revealed: Di
 	return true
 
 
+func check_station_edge(world, place: Dictionary) -> bool:
+	# 1-2 種子 325，鎖第四隻後第 13.8 秒，爐火司機第 8 格的袖口曾超出左側。
+	var actor := preload("res://scripts/station_creature.gd").new()
+	world.add_child(actor)
+	actor.setup("stoker", 1)
+	var figure := actor._figure
+	var cam: Camera3D = world.camera
+	var width := cam.get_viewport().get_visible_rect().size.x
+	var atlas := figure.texture.get_image()
+	var margin := INF
+	var depth := 8.33
+	var scale: float = world._ground_scale(depth, place)
+	for side in [-1, 1]:
+		var u: float = world._campaign_lane(0.5 + side * 0.33, depth)
+		actor.transform = Transform3D(Basis.from_scale(Vector3.ONE * scale), world._floor_point(u, depth))
+		actor.face_right(side < 0)
+		for y in 176:
+			for x in 176:
+				if atlas.get_pixel(8 * 176 + x, y).a < 0.5:
+					continue
+				var edge := Vector3(side * (88 - x), 88 - y, 0) * figure.pixel_size
+				var px := cam.unproject_position(figure.to_global(edge))
+				margin = minf(margin, px.x if side < 0 else width - px.x)
+				break
+	actor.free()
+	print("Station middle approach sleeve margin (px): ", margin)
+	if not is_finite(margin) or margin <= 0:
+		push_error("Station stoker clipped while approaching")
+		return false
+	return true
+
+
 func check_wharf(world, spawned: Dictionary, revealed: Dictionary, advanced: Dictionary) -> bool:
 	# In the plaza artwork the quay runs across the entire frame at 55% height.
 	# Detect a return to the narrow pier even if actors still obey its old boundary.
@@ -107,6 +139,9 @@ func run() -> void:
 				continue
 			var cam: Camera3D = main.world.camera
 			var view := cam.get_viewport().get_visible_rect().size
+			if place.id == "last-train" and seen.is_empty() and not game.enemies.is_empty():
+				if not check_station_edge(main.world, place):
+					failed = true
 			for enemy in game.enemies:
 				var actor: Node3D = main.world._actors[enemy.id]
 				var foot := cam.unproject_position(actor.global_position)

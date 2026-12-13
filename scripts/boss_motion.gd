@@ -46,6 +46,10 @@ func _select(id: String) -> void:
 	_id = id
 	material = ShaderMaterial.new()
 	material.shader = shader_for(id)
+	if id == "shadow_cutter":
+		material.set_shader_parameter("screen_fibres", preload("res://assets/boss/screen_fibres.png"))
+	elif id == "midnight_master":
+		material.set_shader_parameter("dial_fractures", preload("res://assets/boss/dial_fractures.png"))
 	if id in JOINT_MAPS:
 		material.set_shader_parameter("joint_map", JOINT_MAPS[id])
 		material.set_shader_parameter("art", Model.Campaign.BOSSES[id].stance)
@@ -101,7 +105,7 @@ func present(game: Model, mode: int, delta: float) -> void:
 			_clock, pulse, feed / maxi(total, 1))
 
 
-func preview(id: String, phase: String, elapsed: float, mode: int) -> void:
+func preview(id: String, phase: String, elapsed: float, mode: int, cycle: int = 0) -> void:
 	_select(id)
 	# 設定集示範先打左牌，展示時不碰戰鬥狀態與抽題亂數。
 	_left = smoothstep(2.1, 2.3, elapsed) if phase == "word" and id == "four_arm" else 0.0
@@ -112,7 +116,11 @@ func preview(id: String, phase: String, elapsed: float, mode: int) -> void:
 	var progress := 0.5 if elapsed >= 2.1 else 0.0
 	if id == "ticket_maw":
 		progress *= 1.0 - flash
-	_pose(phase, elapsed, remaining, 1 if phase == "hurt" else 0, mode, elapsed, flash, progress)
+	# 這兩位首領的傷痕留到下一輪待機，第四次受擊後回到完整立繪。
+	var hits := cycle % Model.BOSS_MAX_HP if id in ["midnight_master", "shadow_cutter"] else 0
+	if phase == "hurt":
+		hits += 1
+	_pose(phase, elapsed, remaining, hits, mode, elapsed, flash, progress)
 	if id == "midnight_master" and mode == 0:
 		material.set_shader_parameter("remaining", ceilf(remaining) if remaining < 3.0 else PREVIEW_WORD)
 

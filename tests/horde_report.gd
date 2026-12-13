@@ -111,6 +111,11 @@ func run() -> void:
 	check(g.stage_index == Campaign.stage_for_id("paper-shrine"), "Paper shrine report shortcut")
 	play(m)
 	m._return_to_title()
+	m.title_menu.open_horde_picker()
+	key(KEY_H)
+	check(g.stage_index == Campaign.FINAL_STAGE and g.recorder != null, "Hard horde report shortcut")
+	play(m)
+	m._return_to_title()
 	m._start_level(6, true)
 	key(KEY_F2)
 	check(g.recorder == null and not report.visible, "Recording leaked into story")
@@ -122,7 +127,7 @@ func run() -> void:
 	var reasons := []
 	for entry in m.history.entries:
 		reasons.append(entry.reason)
-	check(reasons == ["exit", "title", "defeat", "retry"], "Missing or duplicate records on disk")
+	check(reasons == ["exit", "title", "title", "defeat", "retry"], "Missing or duplicate records on disk")
 	check(not FileAccess.file_exists(m.save_path), "History changed campaign save")
 	m.title_menu.open_horde_picker()
 	key(KEY_F2)
@@ -131,6 +136,11 @@ func run() -> void:
 	check(report._entries[0].get("decisions", []).size() == 1 and "升速受阻" in report._details.text, "Lost diagnostics on exit")
 	await create_timer(0.5).timeout
 	check_interval_details(report)
+	key(KEY_DOWN)
+	check("困難" in report._heading.text and "無字印刷所" in report._heading.text
+		and "終戰" not in report._heading.text, "Wrong printshop report")
+	check(report._art.texture == Campaign.STAGES[Campaign.FINAL_STAGE].picture, "Wrong printshop report art")
+	check("與同關上次相比" not in report._comparison.text, "Hard horde compared with another stage")
 	key(KEY_DOWN)
 	check("4-3" in report._heading.text and "紅轎祠" in report._heading.text, "Wrong paper city report")
 	check(report._art.texture == Campaign.STAGES[Campaign.stage_for_id("paper-shrine")].picture, "Wrong paper city report art")

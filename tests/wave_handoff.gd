@@ -102,7 +102,7 @@ func idle_target(stage: int) -> Game:
 		if word.length() >= 2 and g._keys_for_reading(reading).size() >= 3:
 			g.start(stage, word)
 			break
-	g.advance(2.5)
+	g.advance(g.travel_duration + 0.70)
 	check(g.press(g.keys()[0]), "Could not lock for idle check")
 	return g
 
@@ -176,7 +176,7 @@ func check_wave(stage: int, trial: int) -> void:
 	seed(4600 + trial)
 	var g := Game.new()
 	g.start(stage)
-	g.advance(2.5)
+	g.advance(g.travel_duration + 0.70)
 	var tag: String = Game.STAGES[stage].code
 	var seen := {}
 	var long_count := 0
@@ -208,7 +208,72 @@ func check_wave(stage: int, trial: int) -> void:
 	check(long_count == Game.STAGES[stage].long_words, tag + " long quota")
 
 
+func check_pressure(endless: bool) -> void:
+	var g := Game.new()
+	seed(793)
+	if endless:
+		g.start_horde(1)
+	else:
+		g.start(1)
+	g.advance(2.0 if endless else g.travel_duration + 6.0)
+	var tag := "Horde" if endless else "Campaign"
+	var a: Dictionary = g.enemies[3]
+	var b: Dictionary = g.enemies[0]
+	var ordinary_time := g.seconds_left(a)
+	check(g.press(a.first_key), tag + " lock")
+	var predicted := g.seconds_left(a)
+	check(g.attacking_enemy().id == a.id and predicted < ordinary_time, tag + " no pressure on far lock")
+	var before := g.combat_time
+	g.advance(3.0)
+	check(g.backspace() and g.press(a.first_key), tag + " retype")
+	check(not g.press("q"), tag + " accepted invalid key")
+	check(is_equal_approx(g.seconds_left(a), predicted - 3.0), tag + " same prefix refreshed protection")
+	g.advance(predicted - 3.01)
+	var hold := float(b.progress)
+	check(g.hp == 3 and g.attacking_enemy().id == a.id and a.progress > 0.99, tag + " wrong attacker")
+	g.advance(0.02)
+	check(g.hp == 2 and a.progress < 0.3 and is_equal_approx(a.get("contact_at", -1.0), before + predicted),
+		tag + " hit timing or recoil")
+	check(b.progress >= hold and not b.has("contact_at") and g.target_id == a.id, tag + " queue retreated or attacked")
+	check(g.pace.samples == 0, tag + " counted a partial word")
+	g.advance(0.15)
+	check(g.hp == 2, tag + " double hit")
+
+
+func check_cadence() -> void:
+	for speed: float in [1.0, 4.0]:
+		var g := Game.new()
+		seed(799)
+		g.start(0)
+		g.advance(g.travel_duration + Game.WALK_IN_TIME)
+		var opening := g.spawn_times.duplicate()
+		for i in 3:
+			for key in g.keys():
+				g.advance(1.0 / speed)
+				check(g.press(key), "Could not type cadence sample")
+		check(g.pace.samples == 3 and is_equal_approx(g.pace.measured_rate, speed), "Bad active time")
+		check(g.spawn_times[0] == 0.0 and g.spawn_times[1] == opening[1], "Changed opening group")
+		check(g.spawn_times.back() < opening.back() if speed > 2.0 else g.spawn_times.back() > opening.back(),
+			"Upcoming groups did not respond to typing")
+		check(is_equal_approx(g.spawn_times[-1] - g.spawn_times[-2], Game.GROUP_STEP), "Split a pair")
+		var previous := g.pace
+		g._enter_stage(1, "travel")
+		check(g.pace == previous and is_equal_approx(g.group_interval, Game.STAGES[1].group_interval * previous.spawn_factor()),
+			"Lost cadence between scenes")
+		g.start_horde(0)
+		check(g.pace.samples == 0, "Campaign measurement leaked to horde")
+		g.advance(Game.WALK_IN_TIME)
+		for key in g.keys():
+			g.advance(1.0 / speed)
+			check(g.press(key), "Rejected horde input")
+		check(is_equal_approx(g.pace.measured_rate, speed) and is_equal_approx(g.horde.measured_rate, speed),
+			"Different physical key rate in horde")
+
+
 func _initialize() -> void:
+	check_pressure(false)
+	check_pressure(true)
+	check_cadence()
 	seed(4137)
 	for stage in Game.Campaign.FINAL_STAGE:
 		check_lock(stage)

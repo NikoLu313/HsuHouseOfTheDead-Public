@@ -112,7 +112,7 @@ func play_bank(stage: int, endless: bool) -> int:
 				g.advance(Game.WALK_IN_TIME + 0.01)
 			else:
 				g.start(stage, word)
-				g.advance(2.5)
+				g.advance(g.travel_duration + Game.WALK_IN_TIME + 0.01)
 			var card := g.nearest_enemy()
 			if card.get("word") != word:
 				check(false, "Opening word missing: " + word)
@@ -183,7 +183,7 @@ func check_paper_lock() -> void:
 	var g := Game.new()
 	g.start(Game.Campaign.stage_for_id("paper-alley"), "紙人")
 	g._word_deck = ["紙人", "剪影", "布尺", "面具", "人影"]
-	g.advance(2.5)
+	g.advance(g.travel_duration + 0.70)
 	check(g.press("j") and g.target_id == 1, "Could not lock 紙人")
 	g.advance(Game.STAGES[g.stage_index].group_interval + Game.WALK_IN_TIME)
 	check_front(g)
