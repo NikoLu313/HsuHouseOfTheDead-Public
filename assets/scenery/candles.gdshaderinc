@@ -91,6 +91,11 @@ vec3 castle_wick(vec2 pos) {
 }
 
 vec3 castle_candles(vec3 ink, vec2 pos, float t, float strength) {
+	// 桌端燭臺向外移 18 px，僅換算這一排的燭芯座標。
+	float edge = min(pos.x, 1440.0 - pos.x);
+	if (pos.y > 350.0 && pos.y < 389.0 && edge >= 380.0 && edge < 434.0) {
+		pos.x += pos.x < 720.0 ? 18.0 : -18.0;
+	}
 	vec3 wick = castle_wick(pos);
 	vec2 delta = wick.xy - pos;
 	// 所有動態都止於燭芯。只在這一支火苗的窄框計算，燭身與支架沿用原色。

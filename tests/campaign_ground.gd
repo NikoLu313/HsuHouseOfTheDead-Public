@@ -29,7 +29,7 @@ func check_station(place: Dictionary, ids: Array, rear: Dictionary, revealed: Di
 	return true
 
 
-func check_station_edge(world, place: Dictionary) -> bool:
+func check_station_edge(world) -> bool:
 	# 1-2 種子 325，鎖第四隻後第 13.8 秒，爐火司機第 8 格的袖口曾超出左側。
 	var actor := preload("res://scripts/station_creature.gd").new()
 	world.add_child(actor)
@@ -40,7 +40,7 @@ func check_station_edge(world, place: Dictionary) -> bool:
 	var atlas := figure.texture.get_image()
 	var margin := INF
 	var depth := 8.33
-	var scale: float = world._ground_scale(depth, place)
+	var scale: float = world._ground_scale(depth)
 	for side in [-1, 1]:
 		var u: float = world._campaign_lane(0.5 + side * 0.33, depth)
 		actor.transform = Transform3D(Basis.from_scale(Vector3.ONE * scale), world._floor_point(u, depth))
@@ -112,11 +112,27 @@ func check_paper(place: Dictionary, rear: Dictionary, revealed: Dictionary, adva
 	return true
 
 
+func check_projection(world) -> bool:
+	var cam: Camera3D = world.camera
+	var view := cam.get_viewport().get_visible_rect().size
+	var expected := {54: 0.16, 60: 0.20, 74: 0.325, 88: 0.45, 94: 0.535, 100: 0.62}
+	for percent: int in expected:
+		var depth: float = world._depth_at_art_y(percent / 100.0)
+		var pose: Transform3D = world._floor_pose(0.5, depth)
+		var foot := cam.unproject_position(pose.origin)
+		var head := cam.unproject_position(pose * (2.0 * Vector3.UP))
+		var height := (foot.y - head.y) / view.y
+		if absf(height - float(expected[percent])) > 0.001:
+			push_error("Body height %.3f at ground %d%%" % [height, percent])
+			return false
+	return true
+
+
 func run() -> void:
 	var main = Main.instantiate()
 	root.add_child(main)
 	main.set_process(false)
-	var failed := false
+	var failed := not check_projection(main.world)
 	for stage in Campaign.FINAL_STAGE:
 		seed(317 + stage)
 		main._start_level(stage, true)
@@ -140,7 +156,7 @@ func run() -> void:
 			var cam: Camera3D = main.world.camera
 			var view := cam.get_viewport().get_visible_rect().size
 			if place.id == "last-train" and seen.is_empty() and not game.enemies.is_empty():
-				if not check_station_edge(main.world, place):
+				if not check_station_edge(main.world):
 					failed = true
 			for enemy in game.enemies:
 				var actor: Node3D = main.world._actors[enemy.id]

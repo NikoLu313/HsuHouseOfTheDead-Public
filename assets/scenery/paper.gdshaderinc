@@ -10,21 +10,25 @@ vec3 paper_ferry(sampler2D art, vec2 uv, float t, float strength, float event) {
 	float tilt = (0.128*swing + 0.069)*strength;
 	vec2 p = (uv - vec2(0.8759, 0.168)) * vec2(1.77778, 1.0);
 	if (uv.x > 0.78 && uv.y < 0.38) {
-		// The tail stays clear of the eave on the right.
-		float fish = smoothstep(0.796,0.823,uv.x) * (1.0-smoothstep(0.908,0.921,uv.x));
-		fish *= smoothstep(0.0,0.035,p.y) * (1.0-smoothstep(0.28,0.315,uv.y));
-		float knot = (1.0-smoothstep(0.025,0.046,abs(p.x + 0.085*tilt))) *
-				smoothstep(0.264,0.288,uv.y) * (1.0-smoothstep(0.350,0.378,uv.y));
-		float a = tilt * max(fish,knot);
+		float a = tilt * smoothstep(0.0,0.038,p.y)*(1.0-smoothstep(0.901,0.92,uv.x));
 		at += (vec2(p.x*cos(a)+p.y*sin(a), p.y*cos(a)-p.x*sin(a))-p) * vec2(0.5625,1.0);
-		at.x += 0.0065*strength*knot*sin(2.8*t-1.9)*smoothstep(0.293,0.336,uv.y);
-		at.y += 0.007*strength*fish*smoothstep(0.889,0.909,at.x)*sin(4.1*t-95.0*at.x);
-		// Keep the roof below the tassel outside the moving sample.
-		float eave = smoothstep(0.298,0.318,uv.y);
-		at.x = mix(at.x,min(at.x,max(uv.x,0.886)),eave);
-		at = mix(at,uv,eave*smoothstep(0.885,0.891,uv.x));
+		at.x += 0.0065*strength*sin(2.8*t-1.9)*smoothstep(0.293,0.336,uv.y);
+		at.y += 0.004*strength*smoothstep(0.889,0.909,at.x)*(1.0-smoothstep(0.905,0.92,uv.x))*sin(4.1*t-95.0*at.x);
 	}
-	vec3 ink = texture(art,at).rgb;
+	vec3 ink = texture(art,uv).rgb;
+	vec2 grid = vec2(1440.0,810.0);
+	if (uv.x > 0.82 && uv.x < 0.932 && uv.y > 0.168 && uv.y < 0.37) {
+		// Exposed fog is fixed in world coordinates, independent of the pendulum.
+		vec2 pos = uv*grid;
+		float old = region_alpha(pos);
+		float moving = region_alpha(at*grid)*step(0.82,at.x)*step(0.17,at.y);
+		vec3 left = texture(art,vec2(uv.x-0.010,uv.y)).rgb;
+		vec3 right = texture(art,vec2(uv.x+0.010,uv.y)).rgb;
+		vec3 fog = texture(art,vec2(uv.x-0.101,uv.y)).rgb;
+		vec3 under = mix(fog+vec3(0.126,0.062,0.037),
+				mix(left,right,smoothstep(1255.0,1268.0,pos.x)),smoothstep(226.0,235.0,pos.y));
+		ink = mix(mix(ink,under,old),texture(art,at).rgb,moving);
+	}
 	if (uv.x > 0.17 && uv.x < 0.42 && uv.y > 0.12 && uv.y < 0.32) {
 		// Follow the three branch tips and the smaller crown above the left eave.
 		vec2 size_px = vec2(1671.0,941.0);
@@ -46,7 +50,8 @@ vec3 paper_ferry(sampler2D art, vec2 uv, float t, float strength, float event) {
 		}
 	}
 	float light = 0.71+0.24*sin(3.88*t)+0.05*sin(8.6*t);
-	vec2 lamp = (at-vec2(0.875,0.259))*vec2(16.0,11.0);
+	// The halo follows the body, never the independently swaying fringe.
+	vec2 lamp = (uv-vec2(0.875-0.051*sin(tilt),0.259))*vec2(16.0,14.5);
 	ink += vec3(0.22,0.105,0.032)*light*strength*max(0.0,1.0-dot(lamp,lamp));
 	if (strength > 0.5 && uv.x > 0.64 && uv.y > 0.536) {
 		// Reflected scales swim away from the light. No stonework is displaced.
@@ -112,8 +117,17 @@ vec3 paper_shrine(sampler2D art, vec2 uv, float t, float strength, float event) 
 	float ribbon = tail*smoothstep(0.151,0.166,dx)*(1.0-smoothstep(0.184,0.212,dx));
 	at.x += 0.011*strength*ribbon*wind;
 	at.y += 0.009*strength*ribbon*sin(t*3.85+dx*80.0);
-	vec3 ink = texture(art,at).rgb;
-	ink *= 1.0+ribbon*strength*(0.20+0.21*wind);
+	vec3 ink = texture(art,uv).rgb;
+	if (ribbon > 0.0) {
+		vec2 grid = vec2(1440.0,810.0);
+		vec2 page = vec2(0.0,400.0);
+		vec3 cloth = texture(art,at).rgb;
+		// Red fibre coverage excludes the lattice visible between the frayed strips.
+		float old = region_alpha(uv*grid+page)*smoothstep(0.012,0.052,ink.r-ink.g);
+		float moving = region_alpha(at*grid+page)*smoothstep(0.012,0.052,cloth.r-cloth.g);
+		vec3 recess = texture(art,vec2(0.5+side*0.127,uv.y)).rgb;
+		ink = mix(mix(ink,recess,old),cloth*(1.0+ribbon*strength*(0.20+0.21*wind)),moving);
+	}
 	if (strength > 0.5 && dx < 0.305 && uv.y > 0.24) {
 		// A pair of eddies pulls glowing ash towards the central threshold.
 		float height = uv.y-0.49;

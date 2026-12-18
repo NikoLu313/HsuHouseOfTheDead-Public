@@ -4,6 +4,7 @@ const Campaign := preload("res://scripts/campaign.gd")
 const PREVIEW := preload("res://assets/scenery/preview.gdshader")
 const PROJECTED := preload("res://assets/scenery/projected.gdshader")
 const SCENE_DEFINE := "#define SCENERY_ID 0"
+const REGIONS := preload("res://assets/scenery/motion_regions.svg")
 const BELL_MASK := preload("res://assets/scenery/bell_mask.svg")
 const MODES := ["靜態背景", "簡化動態", "完整動態"]
 const PAPER_STAGES := ["paper-ferry", "paper-alley", "paper-shrine"]
@@ -42,6 +43,8 @@ static func select(mat: ShaderMaterial, stage: int, projected := false) -> void:
 	var id: String = Campaign.STAGES[stage].id
 	mat.shader = shader_for(stage, projected)
 	mat.set_shader_parameter("artwork", Campaign.STAGES[stage].picture)
+	if id in ["wharf", "theater", "paper-ferry", "paper-shrine"]:
+		mat.set_shader_parameter("motion_regions", REGIONS)
 	if id == "belfry":
 		mat.set_shader_parameter("bell_mask", BELL_MASK)
 	mat.set_shader_parameter("location_index", LOCATIONS.find(id))

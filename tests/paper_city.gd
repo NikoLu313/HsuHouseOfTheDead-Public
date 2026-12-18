@@ -135,16 +135,18 @@ func district(index: int, hp: int) -> void:
 	tick(game.intro_duration())
 	tick(0.4)
 	check(is_equal_approx(pose("breath"), sin(1.0) * 0.5 * motion), "Unexpected breathing strength")
-	for remaining in [3.0, 0.6, 3.0, 0.6]:
-		finish_card(remaining)
+	for line in Model.BOSS_MAX_HP:
+		finish_card(3.0 if line % 2 == 0 else 0.6)
 		if failures: return
 		tick(Model.BOSS_HURT_TIME)
-		check(game.hp == hp, "Completed line caused delayed damage")
+		var leaving_city := index == MAPS.size() - 1 and line == Model.BOSS_MAX_HP - 1
+		var expected_hp := mini(hp + 1, 3) if leaving_city else hp
+		check(game.hp == expected_hp, "Unexpected health after boss recoil")
 	record("cleared")
 
 
 func story(hp: int) -> void:
-	# Use a practice checkpoint and genuine timeouts to reach the ferry with one or three hearts.
+	# Finish the beacon with one or three hearts. Each world crossing restores at most one.
 	main.practice = true
 	game.restore({"stage": "beacon", "encounter": "boss", "form": 0, "kills": 98, "score": 10000}, main.practice)
 	check(game.story_route.is_empty(), "Practice selected a campaign route")
@@ -152,15 +154,21 @@ func story(hp: int) -> void:
 	for miss in range(3 - hp):
 		tick(game.boss_time_left + 0.01)
 		tick(Model.BOSS_BITE_TIME)
+	check(game.hp == hp, "Wrong health before leaving the beacon")
 	for line in Model.BOSS_MAX_HP:
 		finish_card()
 		if failures: return
 		tick(Model.BOSS_HURT_TIME)
+	var paper_hp := mini(hp + 1, 3)
+	check(game.recovered_hp == (hp < 3), "Wrong recovery entering the ferry")
 	for index in MAPS.size():
-		district(index, hp)
+		district(index, paper_hp)
 		if failures: return
+		if index < MAPS.size() - 1:
+			check(not game.recovered_hp, "Recovered within the same world")
+	check(game.recovered_hp == (paper_hp < 3), "Wrong recovery entering the printshop")
 	tick(game.travel_duration + 0.01)
-	check(game.final_encounter and game.boss_id == "type_picker" and game.kills == 132 and game.hp == hp, "Lost progress entering printshop")
+	check(game.final_encounter and game.boss_id == "type_picker" and game.kills == 132 and game.hp == mini(paper_hp + 1, 3), "Lost progress entering printshop")
 	check(portrait.material.shader == BossMotion.shader_for("type_picker") and scenery.get_shader_parameter("district") == -1, "Paper artwork leaked into printshop")
 	record("printshop")
 
@@ -218,11 +226,15 @@ func threats() -> void:
 			check(main.boss_duel.motion == main.world.motion, "Duel motion not synchronized")
 			tick(1.0)
 		check(is_equal_approx(game.seconds_left(lead), 1.1), "Changing motion advanced the attack")
+		check(actor.marker_position().is_equal_approx(anchor), "Paused marker moved")
 		game.resume()
 		tick(0.91)
 		check(actor._figure.texture == sheet and actor._figure.frame == 15, "No attack")
-		# 專屬圖不改詞牌基準。撲擊時本來就有垂直位移。
-		check(is_equal_approx(actor.marker_position().x, anchor.x), "Attack moved label sideways")
+		# 撲擊時牌尖應落在當格的頭頂，鏡像時也要跟著換邊。
+		var head: Vector2i = actor.HEADS[lead.kind][5]
+		var direction := -1 if actor._figure.flip_h else 1
+		var expected := Vector3((head.x - 88) * direction, 172 - head.y, 0) * float(actor._figure.pixel_size)
+		check(actor.marker_position().is_equal_approx(expected), "Attack lost its head marker")
 		for k in game.keys_for_enemy(lead):
 			check(game.press(k), "Could not counterattack")
 		check(actor._figure.texture == sheet and actor._figure.frame == 18, "Attack was not interrupted")

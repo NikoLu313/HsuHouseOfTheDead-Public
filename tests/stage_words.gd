@@ -59,7 +59,32 @@ func play_wave(game: Game, stage: int, seen: Dictionary) -> void:
 	verify(long_count == place.long_words, "Wrong long-card count: " + place.id)
 
 
+func check_horde_rotation() -> void:
+	seed(751)
+	var game := Game.new()
+	var recent := []
+	for stage in [0, 3, 6, 9, 12, 0]:
+		game.start_horde(stage)
+		var shown := {}
+		for step in 800:
+			game.advance(0.18)
+			for enemy in game.enemies:
+				if enemy.slot < 0 or shown.has(enemy.id):
+					continue
+				shown[enemy.id] = true
+				verify(not recent.has(enemy.word), "Recent horde repeat: " + enemy.word)
+				recent.append(enemy.word)
+				if recent.size() > 120:
+					recent.pop_front()
+			if shown.size() >= 32:
+				break
+			if not game.suggested_target().is_empty():
+				game.press(game.keys()[game.typed.size()])
+		verify(shown.size() >= 32, "Too few horde cards on stage " + str(stage))
+
+
 func run() -> void:
+	check_horde_rotation()
 	seed(4137)
 	var game := Game.new()
 	var paper_words := {}
@@ -68,13 +93,14 @@ func run() -> void:
 		game.start(stage)
 		var bank := game._wave_bank()
 		check_bank(bank)
-		verify(bank.size() >= 70, "Small wave bank: " + place.id)
+		verify(bank.size() >= 100, "Small wave bank: " + place.id)
 		var words: Dictionary = Game.EndlessHorde.WorldLexicon.WORDS[place.world]
 		for word in words:
 			verify(bank.has(word), "Missing themed word: " + word)
 		var horde := Game.EndlessHorde.new(place.world)
 		check_bank(horde.bank)
-		verify(horde.bank.size() >= 70, "Small single-character bank: " + place.id)
+		verify(Game.EndlessHorde.common_bank().size() >= 1500 and horde.bank.has_all(Game.EndlessHorde.common_bank().keys()), "Missing shared characters")
+		verify(Game.EndlessHorde._character_bank(place.world).size() >= 180, "Small single-character bank: " + place.id)
 		if place.id in PAPER_STAGES:
 			var stage_words: Dictionary = Game.CampaignLexicon.WAVES[place.id]
 			var expected: Array = PAPER_STAGES[place.id]
@@ -82,8 +108,10 @@ func run() -> void:
 			verify(stage_words.has(expected[0]) and place.long_words == expected[1], "Wrong theme or pace: " + place.id)
 			verify(bank.size() == words.size() + stage_words.size(), "Shared and local words overlap: " + place.id)
 			paper_words.merge(bank)
-			var approved: Dictionary = Game.EndlessHorde.CHARACTERS[place.world]
-			verify(approved.size() >= 96 and horde.bank.size() == approved.size()
+			var approved: Dictionary = Game.EndlessHorde.CHARACTERS[place.world].duplicate()
+			verify(approved.size() >= 96, "Small paper theme bank")
+			approved.merge(Game.EndlessHorde.common_bank())
+			verify(horde.bank.size() == approved.size()
 				and horde.bank.has_all(approved.keys()), "Unreviewed paper horde characters")
 			for glyph in ["空", "著", "長", "誰", "地"]:
 				verify(not horde.bank.has(glyph), "Context needed for single glyph: " + glyph)

@@ -25,6 +25,7 @@ const WALKING_BOSSES := {
 }
 
 # 只保存動作資料。圖集由出場角色共用，不在啟動時載入全部 48 張。
+# 寬扁角色依整輪最大輪廓校準一次 body_px。所有動作等比，張嘴、抬腿時不重算。
 const MOBS := {
 	"ticket_punch": {"name": "剪票員", "description": "鉗口剪出一排票孔，沿月臺追打逃票的人。", "face_px": Vector2i(96, 49), "fps": 11.4},
 	"guard": {"name": "巡月臺警衛", "description": "低頭核對手裡的黃車票，抬頭時已越過月臺黃線。", "face_px": Vector2i(101, 45), "fps": 9.6},
@@ -34,10 +35,10 @@ const MOBS := {
 	"signal": {"name": "搖燈號誌員", "description": "搖著信號燈，沿最後一節車廂靠近。", "face_px": Vector2i(91, 49), "fps": 10.4},
 	"door_puppet": {"name": "夾門傀儡", "description": "開闔的車門就是胸腔，折臂像兩扇夾門。", "face_px": Vector2i(92, 77), "fps": 9.2},
 	"stoker": {"name": "爐火司機", "description": "制服裡透出爐火，煤鏟隨腳步擺動。", "face_px": Vector2i(92, 70), "fps": 7.8},
-	"rack_imp": {"name": "行李架怪", "description": "舊皮箱頂著行李架蹦過車廂，掀開箱蓋就露出一排牙。", "face_px": Vector2i(99, 93), "fps": 12.0},
+	"rack_imp": {"name": "行李架怪", "description": "舊皮箱頂著行李架蹦過車廂，掀開箱蓋就露出一排牙。", "body_px": 172, "face_px": Vector2i(99, 93), "fps": 12.0},
 
 	"abacus": {"name": "算盤售票鬼", "description": "算珠在胸前來回撞擊，長指忙著補算票款。", "face_px": Vector2i(99, 64), "fps": 12.6},
-	"flip_board": {"name": "翻牌報站鬼", "description": "方形身體的站名牌不斷翻動，側邊露出搖柄。", "face_px": Vector2i(107, 87), "fps": 10.8},
+	"flip_board": {"name": "翻牌報站鬼", "description": "方形身體的站名牌不斷翻動，側邊露出搖柄。", "body_px": 162, "face_px": Vector2i(107, 87), "fps": 10.8},
 	"lost_property": {"name": "長臂失物招領員", "description": "從招領櫃伸出的長臂掛滿失主的物件。", "face_px": Vector2i(110, 61), "fps": 8.6},
 	"stamp_clerk": {"name": "驗印書吏", "description": "她把印面沾滿紅泥，朝遞票的手蓋下去。", "face_px": Vector2i(98, 53), "fps": 9.2},
 
@@ -72,9 +73,9 @@ const MOBS := {
 	"fresnel_crab": {"name": "稜鏡寄居蟹", "description": "背上的燈罩亮起，兩隻鉗子沿著塔階夾來。", "face_px": Vector2i(114, 113), "fps": 13.2},
 
 	"paper_attendant": {"name": "紙紮侍從", "description": "侍從把名字寫在袖口裡。袖子一翻，就輪到你上船。", "face_px": Vector2i(100, 43), "fps": 8.6},
-	"lantern_fish": {"name": "魚燈鬼", "description": "魚尾撥動時，紙肚裡的火芯跟著呼吸。牠在石坪上游，從不碰水。", "face_px": Vector2i(134, 83), "fps": 8.8},
+	"lantern_fish": {"name": "魚燈鬼", "description": "魚尾撥動時，紙肚裡的火芯跟著呼吸。牠在石坪上游，從不碰水。", "body_px": 170, "face_px": Vector2i(134, 83), "fps": 8.8},
 	"straw_ghost": {"name": "蓑衣鬼", "description": "斗笠裡一直在下雨。蓑衣拖過乾燥的石板，留下一串水印。", "face_px": Vector2i(105, 66), "fps": 7.6},
-	"geta_boat": {"name": "木屐紙船", "description": "船艙裡一個人也沒有。岸邊卻響起兩隻木屐上岸的聲音。", "face_px": Vector2i(130, 115), "fps": 14.2},
+	"geta_boat": {"name": "木屐紙船", "description": "船艙裡一個人也沒有。岸邊卻響起兩隻木屐上岸的聲音。", "body_px": 170, "face_px": Vector2i(130, 115), "fps": 14.2},
 
 	"hopping_corpse": {"name": "跳屍", "description": "額頭的符紙隨著跳步掀起，兩手平伸，袖裡塞滿灰白的紙錢。", "face_px": Vector2i(92, 47), "fps": 9.8},
 	"string_doll": {"name": "吊線紙偶", "description": "一雙手腕先被吊起來，膝蓋才追上去。紅線的另一頭藏在屋脊後。", "face_px": Vector2i(98, 31), "fps": 11.4},
@@ -201,8 +202,8 @@ const STAGES := [
 	{
 		"id": "platform", "entrance": "train", "name": "候車月臺", "code": "1-1", "world": 0, "stop": 1,
 		"landings": [0.13, 0.19, 0.26, 0.335, 0.40, 0.49, 0.555, 0.62, 0.705, 0.79, 0.86],
-		# 車站三景依各自長椅、車門與售票窗校準後排身高，兩種玩法共用。
-		"approach_seconds": 25.0, "rear_distance": 16.5, "rear_scale": 1.50, "entry_width": 0.40,
+		# 車站三景依各自長椅、車門與售票窗設定後排落點。
+		"approach_seconds": 25.0, "rear_distance": 16.5, "entry_width": 0.40,
 		"ground_edge": [0.48, 0.43, 0.42, 0.42, 0.4, 0.37, 0.38, 0.405, 0.43],
 		"group_size": 2, "group_interval": 5.0, "long_words": 1, "boss_seconds_per_key": 0.96,
 		"kinds": ["ticket_punch","guard","porter","whistle"], "boss_id": "ticket_maw",
@@ -212,7 +213,7 @@ const STAGES := [
 	{
 		"id": "last-train", "name": "末班列車", "code": "1-2", "world": 0, "stop": 2,
 		"landings": [0.14, 0.205, 0.25, 0.32, 0.37, 0.465, 0.52, 0.61, 0.68, 0.75, 0.86],
-		"approach_seconds": 22.5, "rear_distance": 16.7, "rear_scale": 1.40, "entry_width": 0.37,
+		"approach_seconds": 22.5, "rear_distance": 16.7, "entry_width": 0.37,
 		"ground_edge": [0.43, 0.4, 0.37, 0.35, 0.32, 0.31, 0.3, 0.32, 0.34],
 		"group_size": 2, "group_interval": 4.2, "long_words": 2, "boss_seconds_per_key": 0.88,
 		"kinds": ["signal","door_puppet","stoker","rack_imp"], "boss_id": "signal_chief",
@@ -222,7 +223,7 @@ const STAGES := [
 	{
 		"id": "ticket-hall", "name": "售票大廳", "code": "1-3", "world": 0, "stop": 0,
 		"landings": [0.13, 0.20, 0.27, 0.325, 0.39, 0.48, 0.55, 0.63, 0.705, 0.78, 0.85],
-		"approach_seconds": 21.0, "rear_distance": 16.5, "rear_scale": 1.46, "entry_width": 0.37,
+		"approach_seconds": 21.0, "rear_distance": 16.5, "entry_width": 0.37,
 		"ground_edge": [0.4, 0.38, 0.37, 0.36, 0.34, 0.32, 0.32, 0.36, 0.39],
 		"group_size": 2, "group_interval": 3.2, "long_words": 3, "boss_seconds_per_key": 0.5,
 		"kinds": ["abacus","flip_board","lost_property","stamp_clerk"], "boss_id": "midnight_master",
@@ -232,11 +233,11 @@ const STAGES := [
 	{
 		"id": "gate", "entrance": "carriage", "name": "城門獵場", "code": "2-1", "world": 1, "stop": 3,
 		"landings": [0.13, 0.195, 0.26, 0.34, 0.42, 0.51, 0.568, 0.636, 0.71, 0.785, 0.86],
-		"approach_seconds": 20.9, "rear_distance": 8.95, "entry_width": 0.22,
-		"ground_edge": [0.82, 0.74, 0.685, 0.655, 0.645, 0.655, 0.68, 0.735, 0.82],
+		"approach_seconds": 20.9, "rear_distance": 11.8, "entry_width": 0.22,
+		"ground_edge": [0.54, 0.54, 0.535, 0.535, 0.53, 0.535, 0.535, 0.54, 0.54],
 		"group_size": 3, "group_interval": 4.4, "long_words": 3, "boss_seconds_per_key": 0.79,
 		"kinds": ["hound","trapper","archer","raven_keeper"], "boss_id": "wolf_king",
-		"boss": "斷鏈狼王", "picture": preload("res://assets/worlds/gate.jpg"),
+		"boss": "斷鏈狼王", "picture": preload("res://assets/worlds/gate_plaza.png"),
 		"description": "冷霧貼著護城河，斷鏈在鐵門後刮過石板。"
 	},
 	{
@@ -252,11 +253,11 @@ const STAGES := [
 	{
 		"id": "belfry", "name": "血月鐘樓", "code": "2-3", "world": 1, "stop": 5,
 		"landings": [0.135, 0.20, 0.28, 0.34, 0.395, 0.48, 0.55, 0.64, 0.715, 0.79, 0.86],
-		"approach_seconds": 20.6, "rear_distance": 8.95, "entry_width": 0.30,
-		"ground_edge": [0.74, 0.695, 0.66, 0.65, 0.65, 0.65, 0.66, 0.695, 0.74],
+		"approach_seconds": 20.6, "rear_distance": 11.8, "entry_width": 0.30,
+		"ground_edge": [0.50, 0.49, 0.48, 0.48, 0.48, 0.48, 0.48, 0.49, 0.50],
 		"group_size": 3, "group_interval": 3.3, "long_words": 4, "boss_seconds_per_key": 0.75,
 		"kinds": ["bat_monk","bell_bearer","gargoyle","clock_owl"], "boss_id": "blood_duke",
-		"boss": "血月大公", "picture": preload("res://assets/worlds/belfry.jpg"),
+		"boss": "血月大公", "picture": preload("res://assets/worlds/belfry_plaza.png"),
 		"description": "銅鐘懸在露臺上，翼尖正好遮住血色月輪。"
 	},
 	{
@@ -276,18 +277,18 @@ const STAGES := [
 	{
 		"id": "theater", "name": "沉船劇院", "code": "3-2", "world": 2, "stop": 7,
 		"landings": [0.13, 0.195, 0.265, 0.34, 0.405, 0.50, 0.56, 0.63, 0.71, 0.78, 0.86],
-		"approach_seconds": 19.6, "rear_distance": 9.15, "entry_width": 0.25,
-		"ground_edge": [0.8, 0.7, 0.665, 0.65, 0.65, 0.65, 0.665, 0.7, 0.8],
+		"approach_seconds": 19.6, "rear_distance": 11.8, "entry_width": 0.25,
+		"ground_edge": [0.51, 0.51, 0.50, 0.50, 0.50, 0.50, 0.50, 0.51, 0.51],
 		"group_size": 4, "group_interval": 3.1, "long_words": 5, "boss_seconds_per_key": 0.68,
 		"kinds": ["shell_fiddler","jelly_puppet","hollow_diver","conch_singer"], "boss_id": "tide_diva",
-		"boss": "溺潮歌后", "picture": preload("res://assets/worlds/theater.jpg"),
+		"boss": "溺潮歌后", "picture": preload("res://assets/worlds/theater_plaza.png"),
 		"description": "海水漫過樂池，水母的光沿著舞臺布幕向上漂。"
 	},
 	{
 		"id": "beacon", "name": "海底燈塔", "code": "3-3", "world": 2, "stop": 8,
 		"landings": [0.14, 0.205, 0.25, 0.325, 0.38, 0.455, 0.515, 0.61, 0.68, 0.755, 0.85],
 		"approach_seconds": 19.5, "rear_distance": 9.5, "entry_width": 0.24,
-		"ground_edge": [0.72, 0.665, 0.635, 0.615, 0.605, 0.615, 0.635, 0.665, 0.72],
+		"ground_edge": [0.625, 0.61, 0.62, 0.615, 0.605, 0.615, 0.625, 0.61, 0.625],
 		"group_size": 4, "group_interval": 2.6, "long_words": 6, "boss_seconds_per_key": 0.65,
 		"kinds": ["angler","shell_guard","glass_crawler","fresnel_crab"], "boss_id": "lamp_keeper",
 		"boss": "萬眼守燈人", "picture": preload("res://assets/worlds/beacon.jpg"),
@@ -331,15 +332,13 @@ const STAGES := [
 		"boss_seconds_per_key": 0.66,
 		# 屍潮在字櫃、印床與熔爐前的石地展開。正篇仍直接進終戰。
 		"horde_code": "困難",
-		# 終印機甲蓄勢時拳頭張開，兩側留出完整動作的寬度。
-		"contact_side_room": 0.50, "entry_offset": 0.022,
 		"landings": [0.14, 0.215, 0.312, 0.4, 0.48, 0.54, 0.6, 0.688, 0.785, 0.86],
-		"ground_edge": [0.86, 0.835, 0.712, 0.685, 0.70, 0.685, 0.712, 0.835, 0.86],
-		"rear_distance": 7.4, "rear_scale": 0.84,
-		"plaza_marks": [Vector2(0.201, 0.054), Vector2(0.34, 0.065), Vector2(0.25, 0.021),
-			Vector2(0.432, 0.032), Vector2(0.229, 0.015), Vector2(0.295, 0.042)],
+		"ground_edge": [0.50, 0.49, 0.49, 0.48, 0.48, 0.48, 0.49, 0.49, 0.50],
+		"rear_distance": 7.4,
+		"plaza_marks": [Vector2(0.14, 0.068), Vector2(0.34, 0.052), Vector2(0.226, 0.024),
+			Vector2(0.428, 0.032), Vector2(0.094, 0.01), Vector2(0.287, 0.016)],
 		"kinds": [], "boss_id": "type_picker",
-		"boss": "末代鑄字師", "picture": preload("res://assets/worlds/printshop.jpg"),
+		"boss": "末代鑄字師", "picture": preload("res://assets/worlds/printshop_plaza.png"),
 		"description": "空白車票、請柬與船單掛在字櫃上。印床中央還留著最後一枚鉛字。"
 	}
 ]

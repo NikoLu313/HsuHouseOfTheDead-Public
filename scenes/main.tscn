@@ -15,6 +15,12 @@
 [sub_resource type="ShaderMaterial" id="ActEntranceMaterial"]
 shader = ExtResource("6")
 
+[sub_resource type="StyleBoxFlat" id="HealTrack"]
+bg_color = Color(0.14, 0.27, 0.24, 1)
+
+[sub_resource type="StyleBoxFlat" id="HealFill"]
+bg_color = Color(0.37, 0.95, 0.64, 1)
+
 [sub_resource type="StyleBoxFlat" id="Briefing"]
 bg_color = Color(0.03, 0.066, 0.079, 0.965)
 border_width_top = 4
@@ -93,6 +99,21 @@ unique_name_in_owner = true
 theme_type_variation = &"Amber"
 tooltip_text = "剩餘體力"
 
+[node name="HealBar" type="ProgressBar" parent="Interface/Hud"]
+unique_name_in_owner = true
+visible = false
+mouse_filter = 2
+show_percentage = false
+theme_override_styles/background = SubResource("HealTrack")
+theme_override_styles/fill = SubResource("HealFill")
+
+[node name="HealCount" type="Label" parent="Interface/Hud/Top/Row"]
+unique_name_in_owner = true
+visible = false
+theme_override_colors/font_color = Color(0.47, 1, 0.71, 1)
+theme_override_font_sizes/font_size = 14
+tooltip_text = "無傷擊退 50 隻回復 1 滴體力，受傷歸零"
+
 [node name="HordeStats" type="PanelContainer" parent="Interface/Hud"]
 unique_name_in_owner = true
 visible = false
@@ -129,6 +150,26 @@ unique_name_in_owner = true
 focus_mode = 0
 mouse_default_cursor_shape = 2
 text = "暫停  Esc"
+
+[node name="HordeHealth" type="PanelContainer" parent="Interface/Hud"]
+unique_name_in_owner = true
+visible = false
+theme_type_variation = &"InputTray"
+mouse_filter = 2
+
+[node name="Stack" type="VBoxContainer" parent="Interface/Hud/HordeHealth"]
+alignment = 1
+theme_override_constants/separation = 0
+
+[node name="HealthValue" type="Label" parent="Interface/Hud/HordeHealth/Stack"]
+unique_name_in_owner = true
+horizontal_alignment = 1
+theme_override_font_sizes/font_size = 19
+
+[node name="Hearts" type="HBoxContainer" parent="Interface/Hud/HordeHealth/Stack"]
+unique_name_in_owner = true
+alignment = 1
+theme_override_constants/separation = 3
 
 [node name="Bottom" type="PanelContainer" parent="Interface/Hud"]
 unique_name_in_owner = true

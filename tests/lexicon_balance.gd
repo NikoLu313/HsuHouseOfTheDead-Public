@@ -206,7 +206,8 @@ func run() -> void:
 			check_boss(stage, form)
 	for route in STORIES:
 		check(summary[route] == STORIES[route], "Changed story totals: " + route)
-	check(story_sequences == 200, "Changed story reading combinations")
+	# v0.8.20 補入「一」變調及「個」「耳朵」輕聲，原有 200 組外增加 73 組。
+	check(story_sequences == 273, "Changed story reading combinations")
 	print("Lexicon balance [keys, short, light, medium, heavy]: ", summary,
 		", story sequences = ", story_sequences, ", failures = ", failures)
 	quit(1 if failures else 0)

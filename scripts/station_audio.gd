@@ -4,11 +4,14 @@ extends Node
 var tones := {}
 var announcement := AudioStreamPlayer.new()
 var feedback := AudioStreamPlayer.new()
+var recovery := AudioStreamPlayer.new()
 
 
 func _ready() -> void:
 	add_child(announcement)
 	add_child(feedback)
+	add_child(recovery)
+	recovery.stream = _sequence([784, 988, 1175, 1568], 0.095)
 	tones = {
 		"travel": _sequence([440, 554, 659], 0.12),
 		"gate": _sequence([112, 163, 105, 199, 96], 0.12),

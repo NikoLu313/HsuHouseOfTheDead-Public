@@ -34,19 +34,35 @@ vec3 ocean_scene(sampler2D art, vec2 uv, int scene_id, float t, float strength) 
 		}
 		if (full_motion) {
 			// 魚群在右上方沿一條弧線游動，船桅和煙囪留在原位。
-			if (uv.x > 0.76 && uv.x < 0.96 && uv.y < 0.16) {
-				float school = ocean_band(uv.x,0.793,0.923,0.026);
-				float below = uv.y+(uv.x-0.80)*0.37;
-				school *= ocean_band(below,0.094,0.147,0.023);
-				shift += school*vec2(23.0*sin(1.32*t-0.35),6.0*sin(2.31*t-14.0*uv.x)+
-						1.5*sin(7.1*t-0.127*p.x));
+			vec2 art_px = uv*vec2(1440.0,810.0);
+			if (art_px.y < 130.0 && art_px.x > 1110.0 && art_px.x < 1366.0) {
+				vec2 swim = vec2(20.0*sin(1.32*t-0.35),5.0*sin(2.31*t-14.0*uv.x)+
+						1.3*sin(7.1*t-0.127*p.x));
+				vec2 source = art_px + swim;
+				vec3 still = texture(art,uv).rgb;
+				vec3 school = texture(art,source/vec2(1440.0,810.0)).rgb;
+				// Estimate the blue water on both sides of the school, along the light shafts.
+				float mid = 102.0-0.19*(art_px.x-1150.0);
+				float top = max(49.0,mid-35.0);
+				float bottom = min(126.0,mid+46.0);
+				float ray = 0.64*(1.0-smoothstep(1170.0,1290.0,art_px.x));
+				float upper_x = max(1119.0,art_px.x+(top-art_px.y)*ray);
+				float lower_x = art_px.x+(bottom-art_px.y)*ray;
+				vec3 above = texture(art,vec2(upper_x,top)/vec2(1440.0,810.0)).rgb;
+				vec3 below = texture(art,vec2(lower_x,bottom)/vec2(1440.0,810.0)).rgb;
+				vec3 water = mix(above,below,smoothstep(top,bottom,art_px.y));
+				// Keep low-contrast shafts in place between fish, including at the matte edge.
+				float old = region_alpha(art_px)*max(smoothstep(0.072,0.113,still.b-still.g),
+						smoothstep(0.31,0.415,still.g));
+				float moving = region_alpha(source)*max(smoothstep(0.092,0.138,school.b-school.g),
+						smoothstep(0.33,0.455,school.g));
+				return mix(mix(still,water,old),school,moving);
 			}
-			if (uv.y < 0.126) {
-				float current = (1.0-smoothstep(0.024,0.126,uv.y));
+			if (uv.y < 0.063) {
+				float current = 1.0-smoothstep(0.024,0.063,uv.y);
 				float ripple = sin(0.031*p.x+2.2*t+sin(p.y*0.049))+0.5*sin(0.054*p.x-3.1*t);
 				shift += vec2(4.5*ripple,2.7*sin(0.025*p.x+1.8*t))*current;
 			}
-			// 拱門上方和船尾兩束氣泡，避開起重機和桅杆。
 			if (abs(p.x - 216.0) < 19.0 && p.y < 205.0) {
 				glint = ocean_bubbles(p - vec2(216.0, 0.0), t) * ocean_band(p.y, 69.0, 184.0, 20.0);
 			} else if (abs(p.x - 1531.0) < 19.0 && p.y < 254.0) {
@@ -60,49 +76,75 @@ vec3 ocean_scene(sampler2D art, vec2 uv, int scene_id, float t, float strength) 
 		}
 	} else if (scene_id == 7 && p.y < 457.0) {
 		// 沉船劇院。幕頂和兩根金柱固定，左右下襬錯拍向舞臺內捲。
-		if (p.y > 243.0 && ((p.x > 548.0 && p.x < 685.0) || (p.x > 1064.0 && p.x < 1186.0))) {
+		if (p.y > 196.0 && ((p.x > 485.0 && p.x < 615.0) || (p.x > 1018.0 && p.x < 1150.0))) {
 			float side = p.x < 800.0 ? 1.0 : -1.0;
-			float fold = side > 0.0 ? p.x - 548.0 : 1186.0 - p.x;
-			float drop = (p.y - 243.0) / 212.0;
-			float hem = (side > 0.0 ? 116.0 : 101.0) - 78.0 * drop * drop;
-			float cloth = ocean_band(fold, 24.0, hem, 21.0) * ocean_band(p.y, 311.0, 383.0, 68.0);
+			float fold = side > 0.0 ? p.x - 485.0 : 1150.0 - p.x;
+			float drop = (p.y - 196.0) / 170.0;
+			float hem = (side > 0.0 ? 127.0 : 120.0) - 78.0 * drop * drop;
+			float cloth = ocean_band(fold, 24.0, hem, 21.0) * ocean_band(p.y, 225.0, 296.0, 28.0);
 			float wave = 1.8 * t - 0.017 * (p.y - 360.0) + side * 0.5;
-			shift = vec2(10.0 * side * sin(wave), 5.5 * cos(wave + 0.044 * fold)) * cloth * strength;
+			shift = vec2(9.0 * side * sin(wave), 4.5 * cos(wave + 0.044 * fold)) * cloth * strength;
+			if (cloth > 0.0) {
+				vec3 still = texture(art,uv).rgb;
+				vec3 fabric = texture(art,(p+shift)/size_px).rgb;
+				// Purple velvet and gold fringe only. Keep the cyan stone between folds still.
+				float old = region_alpha(p)*smoothstep(0.0,0.045,still.r-still.g*0.74);
+				float moving = region_alpha(p+shift)*smoothstep(0.0,0.045,fabric.r-fabric.g*0.74);
+				vec3 behind = texture(art,vec2(654.0+0.24*fold,258.0+0.36*(p.y-220.0))/size_px).rgb;
+				behind = mix(vec3(0.012,0.054,0.098),behind,0.085);
+				return mix(mix(still,behind,old),fabric,moving);
+			}
 		}
 		// 左上水母。傘緣收縮時上浮，觸鬚稍後才順著水流彎曲。
-		vec2 bell = p - vec2(368.0, 94.0);
-		if (abs(bell.x) < 51.0 && bell.y > -51.0 && bell.y < 99.0) {
+		vec2 bell = (p - vec2(351.0, 48.0)) * 1.6;
+		if (abs(bell.x) < 44.0 && bell.y > -44.0 && bell.y < 84.0) {
 			float pulse = 2.08 * t;
-			float weight = ocean_band(bell.x, -33.0, 31.0, 17.0);
-			weight *= ocean_band(bell.y, -34.0, 81.0 + 0.45 * min(0.0, bell.x), 17.0);
+			float weight = ocean_band(bell.x, -31.0, 24.0, 12.0);
+			weight *= ocean_band(bell.y, -26.0, 66.0 + 0.45 * min(0.0, bell.x), 17.0);
 			float trail = smoothstep(5.0, 62.0, bell.y);
 			float squeeze = 0.108 * cos(pulse) * (1.0 - trail);
 			shift.x = bell.x * squeeze + 3.8 * sin(pulse * 0.63) + 5.0 * trail * sin(pulse - 0.069 * bell.y);
-			shift.y = 11.5 * sin(pulse) - bell.y * squeeze;
-			shift *= weight * strength;
+			shift.y = 7.5 * sin(pulse) - bell.y * squeeze;
+			shift *= weight * strength / 1.6;
 		}
-		if (full_motion && p.y > 240.0 && (p.x < 307.0 || p.x > 1133.0)) {
+		if (full_motion && p.y > 176.0 && (p.x < 307.0 || p.x > 1133.0)) {
 			// 包廂欄杆分段反光，水面和舞臺腳保持靜止。
 			float rail_x = min(p.x, 1440.0 - p.x);
-			float rail_y = p.y - 268.0 - 0.28 * rail_x;
+			float rail_y = p.y - 220.0 - 0.23 * rail_x;
 			float spot = rail_x - 149.0 - 146.0 * sin(1.12 * t + (p.x < 720.0 ? -0.8 : 0.9));
 			float shine = ocean_band(rail_y, -11.0, 20.0, 14.0) * (1.0 - smoothstep(3.0, 52.0, abs(spot)));
-			glint = vec3(0.28, 0.57, 0.73) * shine * (1.0 - smoothstep(180.0, 307.0, rail_x));
+			glint = vec3(0.28, 0.57, 0.73) * shine * (1.0 - smoothstep(180.0, 235.0, rail_x));
+		}
+		// 前景水母跨過包廂，只改變藍紫色發光區，避免拉動欄杆。
+		float near_jelly = 1.0 - smoothstep(0.7, 1.0, length((p-vec2(220.0,181.0))/vec2(81.0,64.0)));
+		if (near_jelly > 0.0) {
+			vec3 tint = texture(art,uv).rgb;
+			glint += vec3(0.09,0.19,0.30)*near_jelly*(0.5+0.5*sin(t*2.08))*strength*smoothstep(0.30,0.85,tint.b);
 		}
 	} else if (scene_id == 8 && p.y < 440.0) {
-		// 海底燈塔。取出原畫金色光錐，沿燈室中心的角度掃動，避開窗框與塔身。
+		// Rotate the light around the aperture. The painted sea and masonry stay in place.
 		float slope = 0.146 * strength * sin(1.03 * t);
-		if (p.x > 520.0 && p.x < 971.0 && p.y > 53.0 && p.y < 333.0) {
-			float span = 1024.0 - p.x;
-			float delta = span * slope * smoothstep(530.0, 653.0, p.x);
-			delta *= 1.0 - smoothstep(948.0, 970.0, p.x);
-			float axis = p.y - 128.0 - span * 0.138;
-			float radius = 9.0 + span * 0.11;
-			float inside = min(abs(axis), abs(axis - delta));
-			float beam = 1.0 - smoothstep(radius, radius + 18.0, inside);
-			vec3 still = texture(art, uv).rgb;
-			vec3 swept = texture(art, uv - vec2(0.0, delta / size_px.y)).rgb;
-			return mix(still, swept, beam * smoothstep(0.008, 0.085, max(still.r, swept.r)));
+		if (p.x > 528.0 && p.x < 991.0 && p.y > 53.0 && p.y < 340.0) {
+			float span = 991.0 - p.x;
+			float axis = p.y - 133.0 - span*0.138;
+			float radius = 8.0 + span*0.113;
+			float edge = 3.0 + span*0.035;
+			vec3 still = texture(art,uv).rgb;
+			float old = 1.0-smoothstep(radius+0.25*edge, radius+edge*1.55, abs(axis));
+			float beam = 1.0-smoothstep(radius-edge, radius+edge, abs(axis-span*slope));
+			float fade = smoothstep(528.0,850.0,p.x);
+			float apron = radius + edge*1.38;
+			float center = p.y-axis;
+			vec3 upper = texture(art,vec2(p.x+0.17*apron,center-apron)/size_px).rgb;
+			vec3 lower = texture(art,vec2(min(962.0,p.x-0.17*apron),center+apron)/size_px).rgb;
+			vec3 water = mix(upper,lower,smoothstep(-apron,apron,axis));
+			float coverage = old*smoothstep(553.0,673.0,p.x);
+			vec3 sea = mix(still,water,coverage);
+			float energy = beam*fade*(1.0-0.36*span/460.0);
+			vec3 lamp = mix(vec3(0.93,0.58,0.17),vec3(1.0,0.91,0.51),smoothstep(650.0,978.0,p.x));
+			float aperture = 1.0-smoothstep(984.0,991.0,p.x);
+			aperture *= 1.0-smoothstep(151.0,155.0,p.y)*smoothstep(955.0,967.0,p.x);
+			return mix(still,mix(sea,lamp,energy),aperture);
 		}
 		if (full_motion && (p.x < 337.0 || p.x > 1310.0)) {
 			// 石眼沿著光束看。橢圓只包住眼珠，石雕眼皮不跟著移動。

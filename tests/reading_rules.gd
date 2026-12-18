@@ -4,6 +4,9 @@ const Game := preload("res://scripts/level_game.gd")
 const Rules := preload("res://scripts/reading_rules.gd")
 # 驗收以詞在遊戲裡實際亮牌的讀音為準，避免共用表有收，某一套出題仍漏用。
 const REQUIRED := {
+	"一起": "ㄧ/ㄧˋ ㄑㄧˇ", "留一手": "ㄌㄧㄡˊ ㄧ/ㄧˋ ㄕㄡˇ", "第一": "ㄉㄧˋ ㄧ",
+	"個": "ㄍㄜˋ/˙ㄍㄜ", "耳朵": "ㄦˇ ㄉㄨㄛˇ/˙ㄉㄨㄛ",
+	"潛": "ㄑㄧㄢˊ/ㄑㄧㄢˇ",
 	"波": "ㄅㄛ/ㄆㄛ", "爪": "ㄓㄨㄚˇ/ㄓㄠˇ", "血": "ㄒㄧㄝˇ/ㄒㄩㄝˋ",
 	"熄": "ㄒㄧˊ/ㄒㄧ", "夾": "ㄐㄧㄚˊ/ㄐㄧㄚ", "穴": "ㄒㄩㄝˋ/ㄒㄩㄝˊ",
 	"廣播": "ㄍㄨㄤˇ ㄅㄛˋ/ㄅㄛ", "玻璃": "ㄅㄛ ㄌㄧˊ/˙ㄌㄧ",
@@ -194,8 +197,8 @@ func check_paper_lock() -> void:
 	check(g.nearest_enemy("j").get("word") == "剪影", "J not reused after 紙人")
 
 
-func check_context(text: String, written: String, rejected: Dictionary) -> void:
-	check(Rules.resolve(text, written) == written, "Merged different meanings: " + text)
+func check_context(text: String, written: String, rejected: Dictionary, expected := "") -> void:
+	check(Rules.resolve(text, written) == (written if expected.is_empty() else expected), "Merged different meanings: " + text)
 	for index: int in rejected:
 		var g := Game.new()
 		g.start_boss_challenge()
@@ -214,10 +217,47 @@ func check_context(text: String, written: String, rejected: Dictionary) -> void:
 		check(refused and card.char_index == index, "Accepted %s in %s" % [rejected[index], text])
 
 
+func check_classifier() -> void:
+	# 固定實體鍵，不從待測詞庫反推合法答案。一般波目前沒有量詞「個」，用測試局補足。
+	for boss in [false, true]:
+		for tone in ["j", "s"]:
+			var g := Game.new()
+			if boss:
+				g.start_boss_challenge()
+				g.passage = [["一個", "ㄧ ㄍㄜˋ"]]
+				g.advance(g.intro_duration())
+			else:
+				g.start(0)
+				g._wave_bank()["一個"] = Rules.resolve("一個", "ㄧ ㄍㄜˋ")
+				g._opening_word = "一個"
+				g.advance(g.travel_duration + Game.WALK_IN_TIME + 0.01)
+			var card: Dictionary = g.boss_cards[0] if boss else g.nearest_enemy()
+			check(card.word == "一個", "Classifier fixture missing")
+			for key in g.keys_for_enemy(card):
+				check(g.press(key), "Failed to lock 一個")
+			check(g.press("g") and g.press("g"), "Rejected GG")
+			check(not g.press("d") and card.char_index == 1, "Accepted ㄍㄜˊ")
+			check(g.press(tone) and card.char_index == 2, "Rejected GG%s, boss=%s" % [tone,boss])
+	for tone in [" ", "j"]:
+		var g := Game.new()
+		g.start_boss_challenge()
+		g.passage = [["一起", "ㄧ ㄑㄧˇ"]]
+		g.advance(g.intro_duration())
+		check(g.press("e") and g.press(tone) and g.boss_cards[0].char_index == 1, "Rejected 一 in 一起")
+		check(g.press("v") and g.press("e") and g.press("f") and g.boss_phase == "hurt", "Rejected 起")
+	check(Rules.resolve("個人", "ㄍㄜˋ ㄖㄣˊ") == "ㄍㄜˋ ㄖㄣˊ", "Leaked classifier into 個人")
+	check(Rules.resolve("一朵", "ㄧ ㄉㄨㄛˇ") == "ㄧ/ㄧˋ ㄉㄨㄛˇ", "Leaked 耳朵 into 一朵")
+
+
 func run() -> void:
+	check_classifier()
+	check(Rules.resolve("一個", "ㄧ ㄍㄜˋ") == "ㄧ/ㄧˊ ㄍㄜˋ/˙ㄍㄜ", "Missing 一個 combination")
+	check(Rules.resolve("一", "ㄧ", true) == "ㄧ", "Changed standalone numeral")
+	check(Rules.resolve("一起", "ㄧ ㄑㄧˇ") == REQUIRED["一起"], "Missing 一起 tone")
+	check(Game.new()._keys_for_reading("ㄧˋ") == ["e", "j"], "Expected EJ for ㄧˋ")
 	seed(508)
 	check_context("站長把長針往回撥", "ㄓㄢˋ ㄓㄤˇ ㄅㄚˇ ㄔㄤˊ ㄓㄣ ㄨㄤˇ ㄏㄨㄟˊ ㄅㄛ", {1: "ㄔㄤˊ", 3: "ㄓㄤˇ"})
-	check_context("一行行李", "ㄧ ㄏㄤˊ ㄒㄧㄥˊ ㄌㄧˇ", {1: "ㄒㄧㄥˊ", 2: "ㄏㄤˊ"})
+	check_context("一行行李", "ㄧ ㄏㄤˊ ㄒㄧㄥˊ ㄌㄧˇ", {1: "ㄒㄧㄥˊ", 2: "ㄏㄤˊ"}, "ㄧ/ㄧˋ ㄏㄤˊ ㄒㄧㄥˊ ㄌㄧˇ")
 	check_context("空轎", REQUIRED["空轎"], {0: "ㄎㄨㄥˋ"})
 	check_context("空格", REQUIRED["空格"], {0: "ㄎㄨㄥ"})
 	check_context("鉛字", REQUIRED["鉛字"], {1: "˙ㄗ"})

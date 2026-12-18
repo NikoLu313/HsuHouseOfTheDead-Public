@@ -2,11 +2,15 @@ extends "res://scripts/round_recorder.gd"
 
 const MAX_DECISIONS := 256
 const MAX_WAVES := 160
+const MAX_DAMAGE := 256
 const ACTIONS := ["skipped", "calibrate", "slow_pair", "raise", "warmup", "blocked", "ease", "hold"]
 
+const DENSITY := ["density_seconds", "far_avg", "mid_avg", "near_avg", "far_empty_seconds"]
+var crowd := Vector3i(-1, 0, 0)
 var _decisions: Array[Dictionary] = []
 var _waves: Array[Dictionary] = []
 var _damage: Array[Dictionary] = []
+var _lunging_id := -1
 var _recent_clean: Array[bool] = []
 var _shadow_ready := 12.0
 var _word_wrong := 0
@@ -20,7 +24,7 @@ var _interval_slack := PackedFloat64Array()
 
 
 func _init(rate: float, measured_rate: float) -> void:
-	_totals.merge({"select_seconds": 0.0, "input_seconds": 0.0, "urgent_first": 0,
+	_totals.merge({"lunges": 0, "heals": 0, "select_seconds": 0.0, "input_seconds": 0.0, "urgent_first": 0,
 		"close_calls": 0, "added_seconds": 0.0, "slowdowns": 0,
 		"best_streak": 0, "bursts": 0, "arrivals": 0, "cancelled": 0, "pending": 0, "rate": rate})
 	_next_window()
@@ -32,7 +36,7 @@ func _next_window() -> void:
 		_timeline[-1].slack_median = _median(_interval_slack)
 		_interval_slack.clear()
 	super()
-	_timeline[-1].merge({"bursts": 0, "arrivals": 0,
+	_timeline[-1].merge({"lunges": 0, "heals": 0, "bursts": 0, "arrivals": 0,
 		"rate_min": _totals.rate, "rate_max": _totals.rate,
 		"select_seconds": 0.0, "input_seconds": 0.0, "slack_median": 0.0, "slack_min": 0.0,
 		"close_calls": 0, "slowdowns": 0, "fast_drops": 0, "shadow_bursts": 0,
@@ -104,9 +108,34 @@ func _track_candidate(decision: Dictionary) -> void:
 		_shadow_ready = decision.seconds + 24.0
 
 
+# 只算最先到達的怪進入出手段。長幀跨過十秒邊界時只拆戰報計時。
+func advance_front(now: float, step: float, front: Dictionary, strike: float) -> void:
+	if front.is_empty():
+		_lunging_id = -1
+		advance(now, step, false)
+		return
+	var until_lunge := float(front.seconds_left) - strike
+	if until_lunge > 0.0:
+		_lunging_id = -1
+	if until_lunge <= step and _lunging_id != front.id:
+		var lead := maxf(0.0, until_lunge)
+		advance(now - step + lead, lead, true)
+		_count("lunges")
+		_lunging_id = front.id
+		step -= lead
+	advance(now, step, true)
+
+
+func healed() -> void:
+	_count("heals")
+
+
 func hit(before: float, after: float) -> void:
+	_lunging_id = -1
 	_count("hits")
 	_word_hits += 1
+	if _damage.size() >= MAX_DAMAGE:
+		_damage.pop_front()
 	_damage.append({"seconds": _totals.seconds, "before": before, "after": after})
 
 
@@ -118,11 +147,6 @@ func record_rate(rate: float, measured_rate: float) -> void:
 	_timeline[-1].rate_max = maxf(_timeline[-1].rate_max, rate)
 	# 開局沿用上場的基準，但完成第一字之前，HUD 還在量測本場手速。
 	_timeline[-1].measured_rate = measured_rate if _totals.kills else 0.0
-
-
-func slowdown(rate: float, measured_rate: float) -> void:
-	_count("slowdowns")
-	record_rate(rate, measured_rate)
 
 
 func extended(seconds: float, reason: String) -> void:
@@ -173,8 +197,34 @@ static func _median(values: PackedFloat64Array) -> float:
 	return samples[mid] if samples.size() % 2 == 1 else (samples[mid - 1] + samples[mid]) * 0.5
 
 
+# 用各幀的戰鬥秒數加權，暫停不計。只在產生副本時換算平均。
+func _elapsed(duration: float, _playable: bool) -> void:
+	if crowd.x < 0 or duration <= 0.0:
+		return
+	for row in [_totals, _timeline[-1]]:
+		if not row.has("density_seconds"):
+			for field in DENSITY:
+				row[field] = 0.0
+		row.density_seconds += duration
+		row.far_avg += crowd.x * duration
+		row.mid_avg += crowd.y * duration
+		row.near_avg += crowd.z * duration
+		if crowd.x == 0:
+			row.far_empty_seconds += duration
+
+
+func _average(row: Dictionary) -> void:
+	if row.has("density_seconds"):
+		row.far_avg /= row.density_seconds
+		row.mid_avg /= row.density_seconds
+		row.near_avg /= row.density_seconds
+
+
 func snapshot() -> Dictionary:
 	var result := super()
+	_average(result)
+	for bucket in result.timeline:
+		_average(bucket)
 	result.timeline[-1].slack_median = _median(_interval_slack)
 	result.slack_median = _median(_slack)
 	result.decisions = _decisions.duplicate(true)

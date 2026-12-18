@@ -48,14 +48,14 @@ vec3 gate_leaf(vec3 ink, vec2 p, float age, vec2 start, float seed) {
 
 vec3 gate_banner(sampler2D art, vec3 ink, vec2 p, float t, float strength) {
 	bool left = p.x < 720.0;
-	bool inner = (left ? p.x : 1440.0-p.x) > 470.0;
-	vec2 pin = left ? (inner ? vec2(533.0,273.0) : vec2(416.0,291.0)) :
-			(inner ? vec2(887.0,278.0) : vec2(1006.0,301.0));
+	bool inner = (left ? p.x : 1440.0-p.x) > 430.0;
+	vec2 pin = left ? (inner ? vec2(495.0,134.0) : vec2(304.0,253.0)) :
+			(inner ? vec2(957.0,134.0) : vec2(1140.0,253.0));
 	vec2 cloth = p-pin;
-	float width = inner ? 25.0 : 18.0;
+	float width = inner ? 26.0 : 13.0;
 	// The two banners directly behind the flames stay pinned all the way
 	// down. Only a slow change in shading travels over their upper folds.
-	float height = inner ? 101.0 : 124.0;
+	float height = inner ? 175.0 : 99.0;
 	if (abs(cloth.x) > width || cloth.y < 0.0 || cloth.y > height) {
 		return ink;
 	}
@@ -73,18 +73,19 @@ vec3 gate_banner(sampler2D art, vec3 ink, vec2 p, float t, float strength) {
 
 vec3 gate_brazier(vec3 ink, vec2 p, float t, float strength) {
 	bool left = p.x < 720.0;
-	vec2 d = p-vec2(left ? 543.0 : 884.0,433.0);
+	vec2 d = p-vec2(left ? 560.0 : 890.0,368.0);
+	if (p.y > 426.0) { d.x = p.x - (left ? 516.8 : 846.8); }
 	if (abs(d.x) > 66.0) {
 		return ink;
 	}
 	float clock = t*(left ? 1.0 : 1.119)+(left ? 0.0 : 7.25);
 	float pulse = 0.55*sin(clock*6.3)+0.30*sin(clock*9.7+0.6)+0.15*sin(clock*16.1);
-	if (p.y > 530.0 && strength > 0.5) {
+	if (p.y > 426.0 && strength > 0.5) {
 		// Change only existing gold reflections between the paving stones.
 		float reflection = smoothstep(0.21,0.63,ink.r-ink.b)*(1.0-smoothstep(20.0,62.0,abs(d.x)));
-		reflection *= 1.0-smoothstep(613.0,723.0,p.y);
-		ink *= 1.0+reflection*(0.19*pulse+0.10*sin(p.y*0.41-clock*5.0));
-	} else if (p.y > 359.0 && p.y < 433.0) {
+		reflection *= 1.0-smoothstep(665.0,795.0,p.y);
+		ink *= 1.0+reflection*(0.25*pulse+0.10*sin(p.y*0.41-clock*5.0));
+	} else if (p.y > 299.0 && p.y < 368.0) {
 		// The flame is drawn over a stationary painting. Never offset the basket,
 		// the pointed hem above it, or the wall. Independent jets rise from the rim.
 		float h = -d.y;
@@ -117,20 +118,31 @@ vec3 gate_brazier(vec3 ink, vec2 p, float t, float strength) {
 	return ink;
 }
 
+vec2 gate_art_uv(vec2 uv) {
+	vec2 sample_uv = uv;
+	sample_uv.x += 0.03 * smoothstep(0.035,0.261,uv.x)*(1.0-smoothstep(0.71,0.855,uv.x))*(1.0-smoothstep(0.524,0.531,uv.y));
+	return sample_uv;
+}
+
 vec3 gate_scene(sampler2D art, vec2 uv, float t, float strength) {
-	vec3 ink = texture(art,uv).rgb;
-	vec2 p = uv*vec2(1440.0,810.0);
+	vec2 sample_uv = gate_art_uv(uv);
+	vec3 ink = texture(art,sample_uv).rgb;
+	vec2 p = sample_uv*vec2(1440.0,810.0);
 	if (p.x < 780.0 && p.y < 320.0) {
 		ink = gate_canopy(art,ink,p,t,strength);
 	}
-	if (p.y > 272.0 && p.y < 426.0) {
+	if (p.y > 130.0 && p.y < 426.0) {
 		ink = gate_banner(art,ink,p,t,strength);
 	}
-	if (p.y > 359.0) {
+	if (p.y > 299.0) {
 		ink = gate_brazier(ink,p,t,strength);
+		if (p.y < 426.0) {
+			vec2 delta = (p - vec2(p.x < 720.0 ? 560.0 : 890.0,356.0))/vec2(112.0,85.0);
+			ink += vec3(0.145,0.055,0.008)*max(0.0,1.0-dot(delta,delta))*smoothstep(299.0,335.0,p.y);
+		}
 	}
 	if (strength > 0.5 && p.x < 505.0 && p.y < 455.0) {
-		ink = gate_leaf(ink,p,fract(t*0.194+0.08),vec2(305.0,175.0),1.26);
+		ink = gate_leaf(ink,p,fract(t*0.194+0.08),vec2(305.0,84.0),1.26);
 		ink = gate_leaf(ink,p,fract(t*0.159+0.57),vec2(174.0,125.0),3.72);
 	}
 	return ink;

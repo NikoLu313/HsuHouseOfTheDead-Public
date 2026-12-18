@@ -3,6 +3,7 @@ extends RefCounted
 signal changed()
 signal struck(id: int, eliminated: bool)
 signal hurt()
+signal horde_healed()
 signal wrong()
 signal reinforcement_arrived(side: int)
 signal checkpoint_reached(point: Dictionary)
@@ -56,11 +57,14 @@ const BOSS_HURT_TIME := 0.72
 const BOSS_BITE_TIME := 0.90
 # 既有 1-1 到 3-3 的倒數曲線在海底燈塔到達下限，不隨後續章節延長。
 const BOSS_PACE_CAP := 8
+const BOSS_PRESSURE := [0.65, 0.68, 0.71, 0.72, 0.74, 0.77, 0.77, 0.80, 0.83, 0.83, 0.86, 0.89]
+const FINAL_PRESSURE := [0.85, 0.90, 0.95]
 
 var state := "ready"
 var stage_index := PLATFORM_STAGE
+var _walk_factor := 1.0
 var approach_seconds: float:
-	get: return STAGES[stage_index].get("approach_seconds", 0.0)
+	get: return float(STAGES[stage_index].get("approach_seconds", 0.0)) * _walk_factor
 var entrance: String:
 	get: return STAGES[stage_index].get("entrance", "")
 var travel_duration: float:
@@ -106,6 +110,7 @@ var boss_time_limit := 0.0
 var boss_phase_left := 0.0
 
 var remembered_horde_rate := 0.0
+var horde_sample_time := ""
 var horde: EndlessHorde
 var record_horde := false
 var recorder: HordeRecorder
@@ -113,6 +118,10 @@ var record_campaign := false
 var campaign_recorder: CampaignRecorder
 var combat_time := 0.0
 var pace := TypingPace.new()
+var boss_pace := TypingPace.new()
+var remembered_mob_rate := 0.0
+var remembered_boss_rate := 0.0
+var recovered_hp := false
 var group_interval := 0.0
 var _last_progress_at := 0.0
 var _longest_prefix := 0
@@ -125,6 +134,8 @@ var _practice_pools := {}
 var _practice: Dictionary
 static var _reading_key_sets := {}
 var _horde_decks := {}
+# 跨大關共用，與各區自己的牌堆分開。只保留這次執行最近亮過的 120 字。
+var _recent_horde := {}
 var _opening_word := ""
 var _kinds: Array = []
 var _last_pair := {}
@@ -137,6 +148,15 @@ var boss_word_history := {}
 var boss_completed := {}
 var passage_id := ""
 var passage_line := -1
+
+
+func remember_campaign(entries: Array) -> void:
+	remembered_mob_rate = TypingPace.recent_rate(entries, false)
+	remembered_boss_rate = TypingPace.recent_rate(entries, true)
+	# 正篇只提供一般怪樣本，較新的有效屍潮紀錄優先。
+	var recent := TypingPace.recent_rate(entries, false, horde_sample_time, EndlessHorde.SAVE_AFTER)
+	if recent > 0.0:
+		remembered_horde_rate = recent
 
 
 func encounter_name() -> String:
@@ -179,8 +199,11 @@ func restore(point: Dictionary, practice: bool = false) -> void:
 
 
 func _reset_round(next_state: String, stage: int, point: Dictionary = {}, practice: bool = false, repeat: bool = false) -> void:
-	# 同一輪跨景保留近期樣本。重玩、接關和切模式重新量，首領長文不參與。
 	pace = TypingPace.new()
+	boss_pace = TypingPace.new()
+	if next_state in ["travel", "boss"]:
+		pace.begin_campaign(remembered_mob_rate)
+		boss_pace.begin_campaign(remembered_boss_rate)
 	campaign_recorder = null
 	loop_boss = repeat
 	story_route = ""
@@ -189,7 +212,8 @@ func _reset_round(next_state: String, stage: int, point: Dictionary = {}, practi
 		if record_campaign:
 			# 接關只帶入起點，不把存檔中的累積擊退或分數算進本輪。
 			campaign_recorder = CampaignRecorder.new(stage, point.get("form", 0), next_state == "boss")
-	hp = 3
+	hp = EndlessHorde.MAX_HP if next_state == "horde" else 3
+	recovered_hp = false
 	kills = point.get("kills", 0)
 	score = point.get("score", 0)
 	paused_from = ""
@@ -201,6 +225,13 @@ func _reset_round(next_state: String, stage: int, point: Dictionary = {}, practi
 func _enter_stage(stage: int, next_state: String, form: int = 0, saved_passage: Variant = null) -> void:
 	state = next_state
 	stage_index = stage
+	# 只在進場決定步速，逐字調整未出現的組，避免畫面中途跳位。
+	_walk_factor = 1.0
+	if next_state == "travel" and not final_encounter and pace.ability() > 0.0:
+		var base: float = STAGES[stage].approach_seconds
+		# 熟手在月臺也會遇到近身壓力，慢速玩家仍保有原本的接手時間。
+		var budget := minf(28.0 + 2.5 * stage, minf(33.0, base * 1.65))
+		_walk_factor = clampf(budget / pace.ability(), 8.0, base * 1.10) / base
 	passage_id = ""
 	passage = []
 	passage_line = -1
@@ -315,9 +346,15 @@ func _spawn_enemy() -> void:
 		"slot": -1, "progress": 0.0, "char_index": 0}
 	if horde:
 		enemy.berth = horde.rear_berth(enemies, enemy.side, next_id)
+		if enemy.berth >= horde.REAR_X.size():
+			var opposite := horde.rear_berth(enemies, -enemy.side, next_id)
+			if opposite < horde.REAR_X.size():
+				enemy.side = -enemy.side
+				enemy.berth = opposite
 		var first_reinforcement := horde.burst_left == EndlessHorde.BURST_SIZE
 		horde.spawned(next_id, combat_time, enemies.size() + 1)
 		if first_reinforcement:
+			horde.press_front(enemies)
 			reinforcement_arrived.emit(enemy.side)
 	if STAGES[stage_index].has("plaza_marks"):
 		var marks: Array = STAGES[stage_index].plaza_marks
@@ -337,7 +374,7 @@ func _spawn_enemy() -> void:
 	next_id += 1
 
 
-func _fill_front() -> bool:
+func _fill_front(vacated := -1) -> bool:
 	var free := range(FRONT_SLOTS)
 	var used_keys := {}
 	for enemy in enemies:
@@ -348,23 +385,40 @@ func _fill_front() -> bool:
 			for key in _initials(enemy.readings[enemy.char_index]):
 				used_keys[key] = true
 	var promoted := false
-	for enemy in enemies:
+	var candidates := enemies
+	var successor := -1
+	if horde and vacated >= 0:
+		for waiting in enemies:
+			if waiting.slot < 0 and waiting.get("follow_slot", -1) == vacated:
+				successor = waiting.id
+				candidates = [waiting]
+				break
+	for enemy in candidates:
 		if free.is_empty():
 			break
 		if enemy.slot >= 0 or combat_time + 0.00001 < enemy.entry_time + WALK_IN_TIME:
 			continue
 		var landing := -1.0
 		if horde:
+			if enemy.has("follow_slot") and enemy.id != successor:
+				continue
 			landing = horde.choose_landing(enemy, STAGES[stage_index].landings, enemies, combat_time)
 			if landing < 0.0:
-				continue
+				if enemy.id != successor:
+					continue
+				landing = enemy.follow_lane
 		var word := _next_wave_word(used_keys, enemy.id)
 		if word.is_empty():
 			continue
 		var bank := horde.bank if horde else _wave_bank()
 		var readings := Array(String(bank[word]).split(" "))
 		var starts := _initials(readings[0])
-		enemy.slot = free.pop_front() if enemy.side < 0 else free.pop_back()
+		if enemy.id == successor:
+			enemy.slot = vacated
+			free.erase(vacated)
+			enemy.erase("follow_slot")
+		else:
+			enemy.slot = free.pop_front() if enemy.side < 0 else free.pop_back()
 		if horde:
 			enemy.revealed_at = combat_time
 			enemy.route_from = horde.waiting_x(enemy, combat_time)
@@ -380,17 +434,25 @@ func _fill_front() -> bool:
 		for key in _practice_keys(bank[word]):
 			_practice.last_shown[key] = _practice.count
 		if horde:
+			_recent_horde.erase(word)
+			_recent_horde[word] = true
+			if _recent_horde.size() > 120:
+				_recent_horde.erase(_recent_horde.keys()[0])
 			horde.deck.erase(word)
 			horde.deck.append(word)
 			enemy.key_count = keys_for_enemy(enemy).size()
 			enemy.seconds_left = horde.arrival_budget(enemy, enemies)
+			if enemy.id == successor:
+				enemy.seconds_left *= 1.0 - 0.30 * enemy.follow_progress
 		else:
 			_word_deck.erase(word)
 			_recent_words[stage_index].erase(word)
 			_recent_words[stage_index].append(word)
 		promoted = true
-	if promoted and horde:
-		horde.reserve_time(enemies, target_id, typed.size())
+	if horde:
+		horde.assign_followers(enemies, combat_time - WALK_IN_TIME + 0.00001)
+		if promoted and successor < 0:
+			horde.reserve_time(enemies)
 	return promoted
 
 
@@ -449,7 +511,10 @@ func _next_wave_word(used_keys: Dictionary, id: int) -> String:
 	var best_score := -INF
 	var repeat_window := bank.size() - 1 if horde else floori(bank.size() * 0.65)
 	var fallback := ""
+	var candidates := 0
 	for word: String in deck:
+		if horde and _recent_horde.has(word):
+			continue
 		if not horde and word.length() >= 4 and (not want_long or four_plus >= MAX_FOUR_PLUS):
 			continue
 		var reserved := false
@@ -465,6 +530,10 @@ func _next_wave_word(used_keys: Dictionary, id: int) -> String:
 			continue
 		if not practice_turn:
 			return word
+		# 大字庫只評分前段可用牌，避免每次換牌掃完整個通用庫。
+		if horde and _practice.count >= 32 and candidates >= 96 and best_score >= 0:
+			break
+		candidates += 1
 		var score_for_word := _coverage_score(bank[word])
 		# 優先用新題補鍵，避免一直靠同一個罕見字湊覆蓋。
 		if int(_practice.count) - int(_practice.last_word.get(word, -100000)) < repeat_window:
@@ -510,7 +579,7 @@ static func _idle_extra_walk(age: float) -> float:
 
 func seconds_left(enemy: Dictionary) -> float:
 	var distance := _remaining(enemy)
-	if target_id <= 0 or enemy.id != target_id or distance <= KILL_HANDOFF_SECONDS:
+	if horde or target_id <= 0 or enemy.id != target_id or distance <= KILL_HANDOFF_SECONDS:
 		return distance
 	# 預估繼續停手時的抵達時間。反解上面的路程，最後 2.5 秒保留原速及撲擊預告。
 	var age := combat_time - _last_progress_at
@@ -529,7 +598,8 @@ func seconds_left(enemy: Dictionary) -> float:
 
 # 判傷、撲擊動作與危險提示共用同一隻怪。按鍵選敵仍按各牌的首鍵找。
 func attacking_enemy() -> Dictionary:
-	if target_id > 0:
+	# 屍潮的首鍵只選輸入對象，最先抵達的怪仍然會撲擊。
+	if not horde and target_id > 0:
 		return target()
 	return nearest_enemy()
 
@@ -545,6 +615,9 @@ func _handoff(exclude: int = -1) -> void:
 			continue
 		var keys_left := keys_for_enemy(enemy).size()
 		var delay := pace.handoff_seconds(keys_left, KILL_HANDOFF_SECONDS)
+		if horde and exclude < 0 and pace.samples >= 3:
+			# 接力時沿用已有倒數，僅保留慢速玩家看牌、按首鍵的時間。
+			delay = maxf(2.0, 0.35 + 1.0 / maxf(0.18, pace.measured_rate))
 		if _remaining(enemy) >= delay:
 			continue
 		if horde:
@@ -607,7 +680,7 @@ func advance(delta: float) -> void:
 			if horde:
 				horde.active_seconds += step
 			pace.advance(step)
-			if target_id > 0 and contact > KILL_HANDOFF_SECONDS:
+			if not horde and target_id > 0 and contact > KILL_HANDOFF_SECONDS:
 				var age := combat_time - _last_progress_at
 				var accelerating := minf(step, contact - KILL_HANDOFF_SECONDS)
 				extra_walk = _idle_extra_walk(age + accelerating) - _idle_extra_walk(age)
@@ -615,13 +688,15 @@ func advance(delta: float) -> void:
 		if horde:
 			horde.clock = combat_time
 		if recorder:
-			recorder.advance(combat_time, step, not front.is_empty())
+			recorder.advance_front(combat_time, step, front, EndlessHorde.STRIKE_SECONDS)
 		elif campaign_recorder:
 			campaign_recorder.elapse(step, not front.is_empty())
 		delta -= step
 		for enemy in enemies:
 			if enemy.slot >= 0:
 				_approach(enemy, is_same(enemy, front), step, extra_walk)
+			elif horde and enemy.has("follow_slot"):
+				horde.advance_follower(enemy, step)
 		var spawned := combat_time + 0.00001 >= spawn_at
 		if spawned:
 			_spawn_enemy()
@@ -637,6 +712,7 @@ func advance(delta: float) -> void:
 		_retime_groups()
 		var rate_before_hit := horde.rate if horde else 0.0
 		if horde:
+			horde.heal_progress = 0
 			horde.break_streak("hit")
 		if hp == 0:
 			state = "defeat"
@@ -649,7 +725,7 @@ func advance(delta: float) -> void:
 			if horde:
 				horde.take_hit(combat_time)
 				front.seconds_left = (1.0 - float(front.progress)) * horde.travel_seconds(Campaign.WALKING_BOSSES.has(front.kind))
-				horde.reserve_time(enemies, target_id, typed.size(), "hit")
+				horde.reserve_time(enemies, "hit")
 			if target_id == -1:
 				_handoff(front.id)
 		if recorder:
@@ -793,6 +869,9 @@ func _next_boss_word() -> void:
 			key_count += longest
 	var difficulty := float(mini(stage_index, BOSS_PACE_CAP)) / BOSS_PACE_CAP
 	boss_time_limit = 4.0 + lerpf(1.25, 0.80, difficulty) * key_count
+	if not boss_challenge_only:
+		var pressure: float = FINAL_PRESSURE[boss_form] if final_encounter else BOSS_PRESSURE[stage_index]
+		boss_time_limit = boss_pace.boss_limit(key_count, pressure, pace.ability(), boss_time_limit)
 	boss_time_left = boss_time_limit
 	boss_phase_left = 0.0
 	boss_phase = "word"
@@ -805,6 +884,7 @@ func _advance_boss(delta: float) -> void:
 		var playable := boss_phase == "word"
 		campaign_recorder.elapse(minf(delta, boss_time_left if playable else boss_phase_left), playable)
 	if boss_phase == "word":
+		boss_pace.advance(minf(delta, boss_time_left))
 		boss_time_left = maxf(0.0, boss_time_left - delta)
 		if boss_time_left > 0.0:
 			if second_card_delay > 0.0:
@@ -813,6 +893,7 @@ func _advance_boss(delta: float) -> void:
 					changed.emit()
 			return
 		hp -= 1
+		boss_pace.hit()
 		if campaign_recorder:
 			campaign_recorder.hit()
 		target_id = -1
@@ -838,6 +919,9 @@ func _advance_boss(delta: float) -> void:
 				state = "victory"
 				boss_phase = ""
 			else:
+				recovered_hp = hp < 3 and STAGES[stage_index].world != STAGES[stage_index + 1].world
+				if recovered_hp:
+					hp += 1
 				_enter_stage(stage_index + 1, "travel")
 		elif hp == 0:
 			state = "defeat"
@@ -939,6 +1023,8 @@ func press(key: String) -> bool:
 	var options := _matching_readings(enemy, typed + [key])
 	if state == "combat" and (not enemy.is_empty() or not nearest_enemy().is_empty()):
 		pace.key(not options.is_empty())
+	elif state == "boss":
+		boss_pace.key(not options.is_empty())
 	if horde:
 		horde.note_key(not options.is_empty())
 	if options.is_empty():
@@ -968,19 +1054,18 @@ func press(key: String) -> bool:
 		recorder.correct_key(newly_locked, enemy.id == urgent.id, horde.active_seconds)
 	elif campaign_recorder:
 		campaign_recorder.accepted_key()
-	if horde and not syllable_done and advanced:
-		var slowed := horde.slowed_during_word(typed.size())
-		if slowed or newly_locked:
-			horde.reserve_time(enemies, target_id, typed.size(), "slow" if slowed else "lock")
 	if syllable_done:
 		if campaign_recorder:
 			campaign_recorder.character(typed.size(), state == "boss")
 		if state == "combat":
 			pace.finish(typed.size())
 			_retime_groups()
+		else:
+			boss_pace.finish(typed.size())
 		if horde:
 			horde.finished(typed.size(), combat_time, slack, pace.measured_rate)
-			remembered_horde_rate = horde.measured_rate
+			if horde.completed_words >= EndlessHorde.SAVE_AFTER:
+				remembered_horde_rate = horde.measured_rate
 		typed.clear()
 		enemy.char_index += 1
 		score += 100
@@ -1031,6 +1116,11 @@ func _strike_regular(enemy: Dictionary, eliminated: bool) -> void:
 		return
 	enemies.erase(enemy)
 	stage_kills += 1
+	if horde and horde.earn_heal(hp):
+		hp += 1
+		if recorder:
+			recorder.healed()
+		horde_healed.emit()
 	if campaign_recorder:
 		campaign_recorder.mob_defeated()
 	target_id = -1
@@ -1040,10 +1130,9 @@ func _strike_regular(enemy: Dictionary, eliminated: bool) -> void:
 	# 場地仍在交戰時通知最後一名敵人的退場，接著才切頭目畫面。
 	struck.emit(enemy.id, true)
 	if horde:
-		if enemies.size() < horde.OPENING_CROWD:
-			horde.next_spawn = minf(horde.next_spawn, combat_time + 0.35)
-		if not _fill_front():
-			horde.reserve_time(enemies, target_id, 0)
+		horde.refill_after_kill(combat_time, enemies.size())
+		_fill_front(enemy.slot)
+		horde.follow_up(enemies)
 	elif next_id > WAVE_SIZE and enemies.is_empty():
 		_start_boss()
 	else:
@@ -1054,6 +1143,8 @@ func backspace() -> bool:
 		return false
 	if state == "combat":
 		pace.backspace()
+	else:
+		boss_pace.backspace()
 	if recorder:
 		recorder.backspace()
 	elif campaign_recorder:

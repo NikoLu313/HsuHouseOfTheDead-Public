@@ -536,6 +536,8 @@ func duel(form: int, story: bool = true) -> void:
 		tick(3.0)
 		check(g.state == "paused" and g.boss_time_left == duration, "Pause changed deadline")
 		tap(KEY_ESCAPE)
+		tick(1.0)
+		check(g.state == "boss" and is_equal_approx(g.boss_time_left, duration), "Boss deadline advanced during resume preview")
 		if g.boss_id == "four_arm":
 			var first_key: String = g.keys_for_enemy(g.boss_cards[0])[0]
 			var second_key: String = g.keys_for_enemy(g.boss_cards[1])[0]

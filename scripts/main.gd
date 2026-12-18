@@ -18,6 +18,10 @@ const ENTRANCE_ART := {
 }
 
 var game := LevelGame.new()
+var rush_box: StyleBoxFlat
+var horde_fx := preload("res://scripts/horde_feedback.gd").new()
+var healing_strike := false
+var nearest_plate := -1
 var save_path := Save.PATH
 var horde_speed_path := "user://horde-speed-v1.json"
 var history_path := HISTORY_PATH
@@ -25,7 +29,9 @@ var history := HordeHistory.new()
 var campaign_history_path := CAMPAIGN_HISTORY_PATH
 var campaign_history := HordeHistory.new(true)
 var _round_stamp := ""
+var _round_id := ""
 var _round_saved := false
+var _report_elapsed := 0.0
 var _burst_demo := false
 var _preview_pending := false
 var saved_point := {}
@@ -44,6 +50,7 @@ var disk_error := false
 var _loading_gallery := false
 var _pending_cue := ""
 var _lost_focus := false
+var _preview_left := 0.0
 var plates := {}
 var stats_second := -1
 var last_state := ""
@@ -130,11 +137,27 @@ func _ready() -> void:
 			var speed: Variant = profile.get("keys_per_second")
 			if typeof(speed) in [TYPE_FLOAT, TYPE_INT] and speed >= 0.18 and speed <= 6.5:
 				game.remembered_horde_rate = speed
+				game.horde_sample_time = str(profile.get("time", ""))
 	world.game = game
 	game.checkpoint_reached.connect(_save_point)
 	game.changed.connect(_refresh)
 	game.struck.connect(_on_strike)
 	game.hurt.connect(_on_hurt)
+	%Hud.add_child(horde_fx)
+	%Hud.move_child(horde_fx, %Markers.get_index())
+	game.horde_healed.connect(_on_horde_healed)
+	rush_box = %Hud.get_theme_stylebox("panel", "WarningPlate").duplicate()
+	rush_box.bg_color = Color("81390b")
+	rush_box.border_color = Color("ffb641")
+	rush_box.shadow_color = Color("ff920680")
+	%HealBar.max_value = LevelGame.EndlessHorde.HEAL_KILLS
+	for i in LevelGame.EndlessHorde.MAX_HP:
+		var heart := Label.new()
+		heart.text = "♥"
+		heart.add_theme_font_size_override("font_size", 25)
+		%Hearts.add_child(heart)
+	%Bottom.item_rect_changed.connect(_place_health_hud)
+	_place_health_hud()
 	game.wrong.connect(_on_wrong_key)
 	game.reinforcement_arrived.connect(_on_reinforcement)
 	title_menu.start_requested.connect(_start_level)
@@ -147,6 +170,7 @@ func _ready() -> void:
 	game.record_campaign = campaign_history_path != CAMPAIGN_HISTORY_PATH or interactive
 	if game.record_campaign:
 		campaign_history.load_history(campaign_history_path)
+		game.remember_campaign(campaign_history.entries)
 		var campaign_button: Button = title_menu.get_node("%CampaignHistory")
 		campaign_button.show()
 		campaign_button.pressed.connect(_open_report)
@@ -265,7 +289,10 @@ func _continue_from_title() -> void:
 
 
 func _retry_checkpoint() -> void:
-	if game.boss_challenge_only:
+	if game.horde and game.state in ["paused", "defeat"]:
+		_return_to_title()
+		title_menu.open_horde_picker()
+	elif game.boss_challenge_only:
 		_reset_effects()
 		game.retry_boss_challenge()
 	elif run_point.is_empty():
@@ -276,12 +303,27 @@ func _retry_checkpoint() -> void:
 		game.restore(run_point, practice)
 
 
+func _resume_game() -> void:
+	var preview := game.paused_from == "combat" or (game.paused_from == "boss" and game.boss_phase == "word")
+	game.resume()
+	if preview and %Bottom.visible:
+		_preview_left = 1.0
+		if game.state == "combat":
+			_position_plates()
+		_preview_hint()
+
+
+func _preview_hint() -> void:
+	%Hint.text = "準備 %.1f" % (ceilf(_preview_left * 10.0) / 10.0)
+	%Hint.modulate = Color("ffce79")
+
+
 func _act() -> void:
 	match game.state:
 		"victory": _replay()
 		"defeat": _retry_checkpoint()
 		"paused":
-			game.resume()
+			_resume_game()
 
 
 func _start_level(stage: int = LevelGame.PLATFORM_STAGE, test_run: bool = false, opening_word: String = "") -> void:
@@ -316,7 +358,9 @@ func _start_horde(stage: int) -> void:
 func _begin_round() -> void:
 	_finish_round("retry")
 	_round_stamp = Time.get_datetime_string_from_system(false, true)
+	_round_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	_round_saved = false
+	_report_elapsed = 0.0
 
 
 func _recording() -> bool:
@@ -329,19 +373,27 @@ func _round_record(reason: String) -> Dictionary:
 	row.version = ProjectSettings.get_setting("application/config/version")
 	row.reason = reason
 	row.time = _round_stamp
+	row.round_id = _round_id
 	return row
 
 
 func _finish_round(reason: String) -> void:
+	_write_report(reason, false)
+
+
+func _write_report(reason: String, provisional: bool) -> void:
 	if not _recording() or _round_saved:
 		return
-	_round_saved = true
+	_report_elapsed = 0.0
+	_round_saved = not provisional
 	var row := _round_record(reason)
 	if row.correct + row.wrong + row.hits == 0:
 		return
 	var book := history if game.horde else campaign_history
-	if not book.append(row):
+	if not book.append(row, provisional):
 		push_warning(book.error_message)
+	if not provisional and game.campaign_recorder:
+		game.remember_campaign(campaign_history.entries)
 
 
 func _exit_tree() -> void:
@@ -351,7 +403,9 @@ func _exit_tree() -> void:
 func _open_report() -> void:
 	var in_horde: bool = game.horde != null or title_menu.get_node("%HordePicker").is_visible_in_tree()
 	var live := _round_record("live") if game.state == "paused" and _recording() else {}
-	%HordeReport.present(history if in_horde else campaign_history, live)
+	var book := history if in_horde else campaign_history
+	book.refresh(_round_id if not live.is_empty() else "")
+	%HordeReport.present(book, live)
 
 
 func _replay() -> void:
@@ -370,6 +424,10 @@ func _return_to_title() -> void:
 
 
 func _reset_effects() -> void:
+	_preview_left = 0.0
+	horde_fx.reset()
+	healing_strike = false
+	nearest_plate = -1
 	ending.reset()
 	%HordeAlert.clear()
 	world.reset()
@@ -462,12 +520,33 @@ func _process(delta: float) -> void:
 		return
 	if game.state == "ready":
 		return
+	if _preview_left > 0.0:
+		var held := minf(delta, _preview_left)
+		_preview_left -= held
+		delta -= held
+		if _preview_left > 0.000001:
+			_preview_hint()
+			if game.state == "combat":
+				_position_plates()
+			return
+		_preview_left = 0.0
+		_normal_hint()
+		if delta <= 0.0:
+			return
 	if game.horde and game.state == "combat":
+		if game.recorder:
+			game.recorder.crowd = world.crowd_counts()
+		horde_fx.motion = world.motion
+		horde_fx.advance(delta)
 		%HordeAlert.advance(delta)
 		if _preview_pending and game.combat_time >= 4.0:
 			_preview_pending = false
 			game.horde.begin_burst(game.combat_time)
 	game.advance(delta)
+	if game.state in ["combat", "boss", "travel"] and _recording():
+		_report_elapsed += delta
+		if _report_elapsed >= 10.0:
+			_write_report("autosave", true)
 	if loading.busy:
 		return
 	_update_entrance()
@@ -493,6 +572,8 @@ func _update_horde_stats() -> void:
 	stats_second = floori(game.combat_time)
 	if not game.horde:
 		var measured := "量測中" if game.pace.samples < 3 else "%.1f 鍵/秒" % game.pace.measured_rate
+		if game.pace.samples < 3 and game.pace.ability() > 0.0:
+			measured = "近期 %.1f 鍵/秒" % game.pace.ability()
 		var accuracy := "—" if game.pace.samples == 0 else "%.0f%%" % (100.0 * game.pace.accuracy)
 		%Speed.text = "手速 %s　｜　準確率 %s　｜　每組間隔 %.2f 秒" % [measured, accuracy, game.group_interval]
 		return
@@ -535,8 +616,30 @@ func _play_transition_cue(place: Dictionary) -> void:
 		audio.cue(cue)
 
 
+func _place_health_hud() -> void:
+	var tray: Rect2 = %Bottom.get_rect()
+	%HealBar.position = tray.position - Vector2(0, 8)
+	%HealBar.size = Vector2(tray.size.x, 6)
+	%HordeHealth.size = Vector2(158, tray.size.y)
+	%HordeHealth.position = tray.position - Vector2(%HordeHealth.size.x + 8, 0)
+
+
+func _refresh_horde_health() -> void:
+	%HordeHealth.visible = game.horde != null and game.state == "combat"
+	if not %HordeHealth.visible:
+		return
+	%HealthValue.text = "體力　%d / %d" % [game.hp, LevelGame.EndlessHorde.MAX_HP]
+	%HealthValue.add_theme_color_override("font_color", Color("ff806d") if game.hp == 1 else Color("ffdc9b"))
+	for i in LevelGame.EndlessHorde.MAX_HP:
+		var heart: Label = %Hearts.get_child(i)
+		heart.add_theme_color_override("font_color", Color("ff6359") if i < game.hp else Color("625452"))
+
+
 func _refresh() -> void:
 	if game.state == "paused":
+		_preview_left = 0.0
+		if last_state != "paused":
+			_write_report("autosave", true)
 		%HordeAlert.hide()
 	elif game.state != "combat" or not game.horde:
 		%HordeAlert.clear()
@@ -575,7 +678,19 @@ func _refresh() -> void:
 	_update_entrance()
 	if state_changed and last_state != "paused" and world.visible and active:
 		_prepare_world()
-	%Shield.text = "%s%s" % ["◆".repeat(game.hp), "◇".repeat(3 - game.hp)]
+	%Shield.text = "%s%s" % ["◆".repeat(game.hp), "◇".repeat((LevelGame.EndlessHorde.MAX_HP if game.horde else 3) - game.hp)]
+	_refresh_horde_health()
+	%HealCount.visible = game.horde != null and game.hp > 0 and game.hp < LevelGame.EndlessHorde.MAX_HP
+	%HealBar.visible = %HealCount.visible and %Bottom.visible
+	if %HealCount.visible:
+		%HealBar.value = game.horde.heal_progress
+		%HealCount.text = "回血 %d/%d" % [game.horde.heal_progress, LevelGame.EndlessHorde.HEAL_KILLS]
+	horde_fx.visible = game.horde != null and game.state == "combat"
+	var needed := LevelGame.EndlessHorde.HEAL_KILLS - int(%HealBar.value)
+	horde_fx.update_count(needed if %HealBar.visible and needed <= 10 else 0)
+	%Top.reset_size()
+	if game.state == "travel" and game.recovered_hp:
+		%Shield.text += "　體力 +1"
 	%Score.text = "得分　%d" % game.score
 	if state_changed:
 		if game.state in ["defeat", "victory"]:
@@ -629,6 +744,7 @@ func _refresh() -> void:
 func _show_card() -> void:
 	%WatchAgain.visible = game.state == "victory" and not practice
 	%Review.visible = _recording() and game.state in ["paused", "defeat", "victory"]
+	%Review.focus_mode = Control.FOCUS_NONE if game.state == "paused" else Control.FOCUS_ALL
 	%Restart.visible = game.state == "paused"
 	%Controls.visible = game.state == "paused"
 	%Controls.text = "切至英文輸入　·　Space 一聲　·　Backspace 退一鍵"
@@ -636,8 +752,8 @@ func _show_card() -> void:
 		"paused":
 			%Kicker.text = %Stop.text
 			%Title.text = "已暫停"
-			%Intro.text = "按 Enter 繼續，鏡頭和敵人都會從原處接上。"
-			%Controls.text = "F3 切換動景　·　目前為%s　·　Enter 繼續" % Scenery.MODES[world.motion]
+			%Intro.text = "Enter 繼續　·　← → 選擇下方操作　·　Space 確認"
+			%Controls.text = "F3 切換動景　·　目前為%s" % Scenery.MODES[world.motion]
 			%Action.text = "繼續行動　Enter"
 		"victory":
 			%Kicker.text = "無字印刷所　／　終戰完成"
@@ -654,12 +770,12 @@ func _show_card() -> void:
 			%Action.text = "從紀錄點接關　Enter"
 			%Intro.text += "\n接關　" + _point_name(run_point) + "　／　體力全滿"
 	if game.horde:
-		%Restart.text = "重玩本關屍潮"
+		%Restart.text = "重新選關"
 		if game.state == "defeat":
 			var seconds := int(game.combat_time)
 			%Kicker.text = "屍潮　／　" + game.encounter_name()
 			%Intro.text = "撐過 %d 分 %02d 秒　·　擊退 %d 隻　·　得分 %d" % [floori(seconds / 60.0), seconds % 60, game.kills, game.score]
-			%Action.text = "重玩本關屍潮　Enter"
+			%Action.text = "重新選關　Enter"
 		_update_horde_stats()
 		%Intro.text += "\n" + %Speed.text.replace("　｜　在場", "\n在場")
 		if %Review.visible:
@@ -747,9 +863,16 @@ func _normal_hint() -> void:
 
 
 func _on_strike(id: int, eliminated: bool) -> void:
-	if game.horde and eliminated and game.remembered_horde_rate > 0.0:
-		if Save.write({"keys_per_second": game.remembered_horde_rate}, horde_speed_path) != OK:
+	if game.horde and eliminated and game.horde.completed_words >= game.horde.SAVE_AFTER and game.remembered_horde_rate > 0.0:
+		game.horde_sample_time = _round_stamp
+		if Save.write({"keys_per_second": game.remembered_horde_rate, "time": _round_stamp}, horde_speed_path) != OK:
 			push_warning("屍潮手速只保留在本次執行。")
+	if eliminated and plates.has(id) and plates[id].visible and world.motion > 0:
+		if game.horde:
+			horde_fx.burst(plates[id], healing_strike, id == nearest_plate)
+		else:
+			_shatter_plate(plates[id])
+	healing_strike = false
 	world.struck(id, eliminated)
 	audio.cue("clear" if eliminated else "hit")
 	%Hint.text = "擊退！" if eliminated else "命中・下一字"
@@ -762,6 +885,27 @@ func _on_wrong_key() -> void:
 	%Hint.text = "按鍵不符"
 	%Hint.modulate = Color("#ffca91")
 	feedback_seconds = 1.1
+
+
+func _on_horde_healed() -> void:
+	healing_strike = true
+	horde_fx.heal_age = 0.0
+	horde_fx.queue_redraw()
+	audio.recovery.play()
+	var glow := Label.new()
+	glow.text = "◆"
+	glow.theme_type_variation = &"Amber"
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.add_theme_color_override("font_color", Color("a1ffca"))
+	glow.add_theme_color_override("font_outline_color", Color("13b96d"))
+	glow.add_theme_constant_override("outline_size", 4)
+	%Shield.add_child(glow)
+	var font: Font = %Shield.get_theme_font("font")
+	glow.position.x = font.get_string_size("◆".repeat(game.hp - 1), HORIZONTAL_ALIGNMENT_LEFT,
+		-1, %Shield.get_theme_font_size("font_size")).x
+	var tween := glow.create_tween()
+	tween.tween_property(glow, "modulate:a", 0.0, 0.6).set_delay(0.25)
+	tween.tween_callback(glow.queue_free)
 
 
 func _on_hurt() -> void:
@@ -799,14 +943,59 @@ func _update_plates() -> void:
 		plate.queue_free()
 
 
-func _plate_style(plate: Control, id: int) -> void:
+func _shatter_plate(plate: Control) -> void:
+	var shards := Node2D.new()
+	%Markers.get_parent().add_child(shards)
+	%Markers.get_parent().move_child(shards, %Markers.get_index())
+	shards.position = %Markers.position + plate.position
+	var ink: Color = plate.get_node("Pointer").color
+	var tween := shards.create_tween().set_parallel()
+	var reduced: bool = world.motion == 1
+	for edge in 4:
+		var vertical := edge % 2 == 1
+		var count := 2 if vertical else 4
+		var length := (plate.size.y if vertical else plate.size.x) / count
+		var normal := Vector2.UP.rotated(edge * PI / 2.0)
+		var tangent := normal.orthogonal()
+		for i in count:
+			var bit := Polygon2D.new()
+			shards.add_child(bit)
+			var w := length * 0.46
+			bit.polygon = PackedVector2Array([Vector2(-w, -1), Vector2(w, -1), Vector2(w * 0.55, 2), Vector2(-w * 0.8, 4)])
+			bit.color = ink.lerp(Color.WHITE, 0.35 if i % 2 == 0 else 0.0)
+			bit.rotation = edge * PI / 2.0
+			var offset := (i - (count - 1) * 0.5) * length
+			bit.position = plate.size * 0.5 + normal * plate.size * 0.5 + tangent * offset
+			var spread := normal * (15 + (edge + i) % 3 * 6) + tangent * offset * 0.4
+			var duration := 0.14 if reduced else 0.26
+			tween.tween_property(bit, "position", bit.position + spread * (0.25 if reduced else 1.0), duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+			tween.tween_property(bit, "rotation", bit.rotation + (0.2 if reduced else 1.1) * (-1 if i % 2 else 1), duration)
+			tween.tween_property(bit, "modulate:a", 0.0, duration * 0.8).set_delay(duration * 0.2)
+	tween.chain().tween_callback(shards.queue_free)
+
+
+func _plate_style(plate: Control, id: int, nearest := false) -> void:
 	var warning: bool = world.attack_visible(id)
 	var locked := game.target_id == id
 	var style := &"WarningPlate" if warning else (&"LockedPlate" if locked else &"WordPlate")
-	if plate.theme_type_variation != style:
+	if nearest and not warning and not locked:
+		style = &"NearestPlate"
+	var rushing: bool = world.rush_visible(id)
+	var changed_phase := rushing != plate.has_theme_stylebox_override("panel")
+	if changed_phase:
+		if rushing:
+			plate.add_theme_stylebox_override("panel", rush_box)
+		else:
+			plate.remove_theme_stylebox_override("panel")
+	if plate.theme_type_variation != style or changed_phase:
 		plate.theme_type_variation = style
-		plate.get_node("Pointer").color = Color("ff7850") if warning else (Color("ffb34a") if locked else Color("87b0a6"))
-	plate.modulate = Color.WHITE if warning or locked or game.target_id == -1 else Color(0.78, 0.83, 0.84)
+		var ink := Color("54f7ff") if nearest else Color("87b0a6")
+		if warning:
+			ink = Color("ffb641") if rushing else Color("ff7850")
+		elif locked:
+			ink = Color("ffb34a")
+		plate.get_node("Pointer").color = ink
+	plate.modulate = Color.WHITE if warning or locked or nearest or game.target_id == -1 else Color(0.78, 0.83, 0.84)
 
 
 func _position_plates() -> void:
@@ -814,6 +1003,7 @@ func _position_plates() -> void:
 	var occupied: Array[Rect2] = []
 	if %HordeStats.visible:
 		occupied.append(%HordeStats.get_rect().grow(4.0))
+	var hud_blocks := occupied.size()
 	# 紙城和屍潮的前排都保留讀圖空間，其餘場景優先避開能撲擊的那隻。
 	if game.horde or Campaign.STAGES[game.stage_index].id in world.PAPER_STAGES:
 		for enemy in game.enemies:
@@ -825,26 +1015,69 @@ func _position_plates() -> void:
 		var face: Rect2 = world.face_rect(int(game.attacking_enemy().get("id", -1)))
 		if face.has_area():
 			occupied.append(face.grow(4.0))
+	# 先替出手者安排字牌，其餘牌再避開它，避免增援時紅牌被推離頭頂。
+	var visible_cards: Array[Dictionary] = []
 	for enemy in game.enemies:
-		if enemy.slot < 0:
-			continue
+		if enemy.slot >= 0:
+			if world.attack_visible(enemy.id):
+				visible_cards.push_front(enemy)
+			else:
+				visible_cards.append(enemy)
+	var nearest_id := -1
+	var closest := INF
+	for enemy in visible_cards:
+		var depth: float = world.marker_depth(enemy.id)
+		if depth < closest and world.marker_visible(enemy.id):
+			nearest_id = enemy.id
+			closest = depth
+	nearest_plate = nearest_id
+	for enemy in visible_cards:
 		var plate: Control = plates[enemy.id]
-		_plate_style(plate, enemy.id)
+		_plate_style(plate, enemy.id, enemy.id == nearest_id)
 		var head: Vector3 = world.marker_position(enemy.id)
 		plate.visible = world.marker_visible(enemy.id) and not world.camera.is_position_behind(head)
 		if not plate.visible:
 			continue
+		# 只在紅牌下緣顯示剩餘反應時間，不改字牌尺寸或指向。
+		var countdown: Polygon2D = plate.get_node("Countdown")
+		countdown.visible = world.attack_visible(enemy.id)
+		if countdown.visible:
+			var fraction: float = game.seconds_left(enemy) / (world.Creature.HORDE_RUSH if game.horde else world.Creature.WINDUP_SECONDS)
+			countdown.position = Vector2(4, plate.size.y - 4)
+			countdown.scale.x = maxf(1.0, (plate.size.x - 8) * fraction)
 		var pin: Vector2 = world.camera.unproject_position(head)
 		plate.position = _free_plate_position(pin, plate.size, area, occupied)
+		# 出手者在最前方。若後方的臉使紅牌偏離頭頂，優先保留紅牌指向與 HUD。
+		if countdown.visible:
+			var delta_y := pin.y - plate.position.y - plate.size.y - 16.0
+			if absf(delta_y) > 2.0 or absf(pin.x - plate.get_rect().get_center().x) > plate.size.x * 0.5 - 5.0:
+				plate.position = _free_plate_position(pin, plate.size, area, occupied.slice(0, hud_blocks))
 		var tip := clampf(pin.x - plate.position.x, 7.0, plate.size.x - 7.0)
 		plate.get_node("Pointer").position = Vector2(roundf(tip), plate.size.y)
 		occupied.append(Rect2(plate.position, plate.size).grow(5.0))
+
+	# Draw far to near inside Markers only. The locked word stays above all other
+	# words during recoil, without raising it above the pause card or moving its pin.
+	visible_cards.sort_custom(_plate_draws_before)
+	for i in visible_cards.size():
+		var card: Control = plates[visible_cards[i].id]
+		if card.get_index() != i:
+			%Markers.move_child(card, i)
+
+
+func _plate_draws_before(a: Dictionary, b: Dictionary) -> bool:
+	if a.id == game.target_id or b.id == game.target_id:
+		return a.id != game.target_id
+	var depth_a: float = world.marker_depth(a.id)
+	var depth_b: float = world.marker_depth(b.id)
+	return a.id < b.id if depth_a == depth_b else depth_a > depth_b
 
 
 func _free_plate_position(pin: Vector2, extent: Vector2, area: Vector2, occupied: Array[Rect2]) -> Vector2:
 	var lower := Vector2(12, 57)
 	var upper := area - extent - Vector2(12, 101)
-	var preferred := (pin - Vector2(extent.x * 0.5, extent.y + 7)).round().clamp(lower, upper)
+	# 箭頭本身高 6 px，尖端距頭頂 10 px，與角色遠近無關。
+	var preferred := (pin - Vector2(extent.x * 0.5, extent.y + 16)).round().clamp(lower, upper)
 	if not _plate_overlaps(Rect2(preferred, extent), occupied):
 		return preferred
 	# 最近的空位落在既有詞牌或怪物臉部的邊緣，同時避開左右與上下的遮擋。
@@ -860,7 +1093,10 @@ func _free_plate_position(pin: Vector2, extent: Vector2, area: Vector2, occupied
 	for x: float in xs:
 		for y: float in ys:
 			var candidate := Vector2(x, y)
-			var cost := ((candidate - preferred) * Vector2(1.15, 1.0)).length_squared()
+			# 優先橫移牌面，讓可滑動的箭頭仍然對準頭頂並維持間距。
+			var offset := candidate - preferred
+			var miss := maxf(0.0, absf(offset.x) - extent.x * 0.5 + 7.0)
+			var cost := offset.y * offset.y + miss * miss + 0.08 * offset.x * offset.x
 			if cost < best_cost and not _plate_overlaps(Rect2(candidate, extent), occupied):
 				best = candidate
 				best_cost = cost
@@ -918,7 +1154,21 @@ func _input(event: InputEvent) -> void:
 		if title_menu.handle_key(key):
 			get_viewport().set_input_as_handled()
 		return
-	if key in [KEY_ENTER, KEY_KP_ENTER] and game.state in ["paused", "victory", "defeat"]:
+	if game.state == "paused" and key in [KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN,
+			KEY_ENTER, KEY_KP_ENTER, KEY_SPACE]:
+		# Keep the printed resume shortcut independent of the selected button.
+		get_viewport().set_input_as_handled()
+		var row := [%Action, %Restart, %ToTitle]
+		var index := row.find(get_viewport().gui_get_focus_owner())
+		if key in [KEY_LEFT, KEY_RIGHT]:
+			var step := 1 if key == KEY_RIGHT else -1
+			row[clampi(index + step, 0, row.size() - 1)].grab_focus()
+		elif key in [KEY_ENTER, KEY_KP_ENTER]:
+			_resume_game()
+		elif key == KEY_SPACE and index >= 0:
+			row[index].pressed.emit()
+		return
+	if key in [KEY_ENTER, KEY_KP_ENTER] and game.state in ["victory", "defeat"]:
 		var focused := get_viewport().gui_get_focus_owner()
 		if focused == %ToTitle:
 			_return_to_title()
@@ -932,9 +1182,12 @@ func _input(event: InputEvent) -> void:
 			_act()
 	elif key == KEY_ESCAPE and game.state in ["travel", "combat", "boss", "paused"]:
 		if game.state == "paused":
-			game.resume()
+			_resume_game()
 		else:
 			game.pause()
+	elif _preview_left > 0.0:
+		get_viewport().set_input_as_handled()
+		return
 	elif game.state in ["combat", "boss"] and key == KEY_BACKSPACE:
 		game.backspace()
 	elif game.state in ["combat", "boss"] and (key == KEY_SPACE or key >= KEY_A and key <= KEY_Z):

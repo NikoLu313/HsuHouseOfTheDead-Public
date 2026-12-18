@@ -47,7 +47,7 @@ vec3 belfry_flight(vec3 ink, vec2 p, float t) {
 
 vec3 belfry_lights(vec3 ink, vec2 p, float t) {
 	bool left = p.x < 720.0;
-	vec2 lamp = p-vec2(left ? 117.0 : 1334.0,314.0);
+	vec2 lamp = p-vec2(left ? 158.0 : 1335.0,157.0);
 	float time_s = t*(left ? 1.0 : 1.086)+(left ? 0.0 : 4.36);
 	float flutter = 0.56*sin(4.52*time_s)+0.25*sin(7.91*time_s)+0.19*cos(12.1*time_s);
 	if (abs(lamp.x) < 99.0 && abs(lamp.y) < 118.0) {
@@ -58,8 +58,8 @@ vec3 belfry_lights(vec3 ink, vec2 p, float t) {
 		vec2 core = (lamp+vec2(3.0*sin(time_s*4.9),7.0*flutter))/vec2(26.0,33.0);
 		ink += vec3(0.107,0.155,0.088)*max(0.0,1.0-dot(core,core))*heat;
 	}
-	if (p.y > 518.0) {
-		float x = left ? p.x-219.0 : p.x-1248.0;
+	if (p.y > 369.0) {
+		float x = lamp.x;
 		float shimmer = 0.24*flutter+0.12*sin(0.21*p.y+0.059*x-3.9*time_s);
 		float gold = smoothstep(0.18,0.62,ink.r-ink.b)*(1.0-smoothstep(25.0,111.0,abs(x)));
 		ink *= 1.0+shimmer*gold*(1.0-smoothstep(563.0,725.0,p.y));
@@ -70,19 +70,19 @@ vec3 belfry_lights(vec3 ink, vec2 p, float t) {
 vec3 belfry_scene(sampler2D art, vec2 uv, float t, float strength) {
 	vec2 size_px = vec2(1440.0,810.0);
 	vec2 p = uv*size_px;
-	if (p.x > 338.0 && p.x < 596.0 && p.y > 120.0 && p.y < 422.0) {
+	if (p.x > 332.0 && p.x < 577.0 && p.y > 75.0 && p.y < 282.0) {
 		return bell_scene(art,p,t,strength);
 	}
 	vec3 ink = texture(art,uv).rgb;
 	if (strength > 0.5) {
 		if (p.x > 707.0 && p.x < 1157.0 && p.y > 47.0 && p.y < 262.0) {
 			// The moon's veil is independent of the still clouds by the bell.
-			float moon = 1.0-smoothstep(101.0,129.0,length(p-vec2(869.0,176.0)));
-			float drift = p.x-876.0-90.0*sin(0.49*t);
-			float bank = p.y-147.0+0.16*drift;
+			float moon = 1.0-smoothstep(101.0,129.0,length(p-vec2(909.0,139.0)));
+			float drift = p.x-909.0-90.0*sin(0.49*t);
+			float bank = p.y-139.0+0.16*drift;
 			float veil = castle_band(drift,-77.0,73.0,57.0)*castle_band(bank,-8.0,7.0,19.0);
-			vec3 cloud = texture(art,vec2(870.0+drift,277.0+bank)/size_px).rgb;
-			ink = mix(ink,min(ink,cloud),0.64*moon*veil);
+			vec3 cloud = texture(art,vec2(870.0+drift,243.0+bank)/size_px).rgb;
+			ink = mix(ink,min(ink,cloud),0.28*moon*veil);
 			ink = belfry_flight(ink,p,t);
 		}
 		if (p.x < 335.0 || p.x > 1101.0) {

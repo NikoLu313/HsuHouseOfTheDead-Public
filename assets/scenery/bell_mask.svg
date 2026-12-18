@@ -1,15 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="320" viewBox="336 112 256 320">
-  <!-- Source-pixel contour. The upper shackle and the rope against the rail are fixed. -->
-  <path fill="#fff" stroke="#fff" stroke-width="1.2" stroke-linejoin="round" d="
-    M409 144 Q430 134 459 135 Q491 134 508 148 Q517 155 521 168
-    L521 179 L523 183 L523 197 L525 204 Q531 230 543 251
-    L552 264 L565 276 L571 289 Q578 296 573 306
-    Q565 320 528 333 Q493 346 462 349
-    Q462 357 456 361 L453 372
-    Q449 400 442 424 L430 424 Q436 400 441 363
-    Q436 359 437 351 L411 353
-    Q377 350 360 343 Q348 339 351 325
-    L355 309 L363 295 L370 281 L376 260
-    Q381 235 377 208 L374 205 L375 193 L372 188
-    Q374 170 390 156 Q397 149 409 144 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="320" viewBox="380 75 300 320">
+  <!-- Source coordinates before the 10 px top trim. The hook stays on the beam. -->
+  <path fill="white" stroke="white" stroke-width="1.5" d="M465 108 Q511 97 544 107 Q580 111 586 141 Q593 169 606 188 Q640 225 656 253 Q666 270 619 291 Q583 307 533 315 L531 325 L521 366 L508 365 L517 327 L513 317 Q425 331 399 311 Q395 303 405 282 Q431 236 430 195 L430 165 Q425 123 465 108 Z"/>
 </svg>

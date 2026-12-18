@@ -1,33 +1,34 @@
+// The proofs share a flattened painting with the ropes and window mullions.
+// Animate light inside each sheet without resampling the surrounding artwork.
+float press_fold(vec2 p, vec2 center, vec2 radius, float slope, float phase) {
+	vec2 q = p - center;
+	q.y -= slope * q.x;
+	q /= radius;
+	float mask = 1.0 - smoothstep(0.48, 1.0, dot(q,q));
+	return mask * sin(phase + q.x * 2.2 + q.y * 1.3);
+}
+
 vec3 press_scene(sampler2D art, vec2 uv, float t, float strength) {
-	vec2 at = uv;
-	float shadow = 0.0;
-	if (uv.y < 0.39) {
-		// Pin the top edge to the two clips. A draft travels down the line of proofs.
-		float x = uv.x;
-		float edge_x = min(x,1.0-x);
-		float gust = x*28.0-3.45*t;
-		float flap = sin(gust)+0.29*sin(1.88*gust);
-		float paper = 0.0;
-		if (x > 0.234 && x < 0.371) {
-			float y = uv.y-(x-0.30)*0.32;
-			paper = smoothstep(0.112,0.19,y)*(1.0-smoothstep(0.214,0.244,y))*
-					(1.0-smoothstep(0.054,0.068,abs(x-0.301)));
-		} else if (x > 0.604 && x < 0.8) {
-			float y = uv.y+(x-0.695)*0.31;
-			paper = smoothstep(0.097,0.236,y)*(1.0-smoothstep(0.254,0.274,y))*
-					(1.0-smoothstep(0.08,0.095,abs(x-0.699)));
-		} else if (edge_x < 0.15) {
-			float y = uv.y-edge_x*1.32;
-			paper = smoothstep(0.053,0.136,y)*(1.0-smoothstep(0.166,0.211,y))*
-					(1.0-smoothstep(0.126,0.15,edge_x));
+	vec3 ink = texture(art, uv).rgb;
+	if (uv.y < 0.26) {
+		vec2 p = uv * vec2(1440.0, 810.0);
+		float phase = uv.x * 28.0 - 3.45 * t;
+		float fold = 0.0;
+		if (p.x < 300.0 || p.x > 1140.0) {
+			p.x = min(p.x, 1440.0 - p.x);
+			fold = press_fold(p, vec2(105,103), vec2(14,22), 0.45, phase)
+				 + press_fold(p, vec2(151,126), vec2(13,21), 0.45, phase)
+				 + press_fold(p, vec2(197,147), vec2(11,18), 0.40, phase)
+				 + press_fold(p, vec2(237,161), vec2(10,16), 0.35, phase)
+				 + press_fold(p, vec2(275,173), vec2(10,15), 0.28, phase);
+		} else {
+			fold = press_fold(p, vec2(498,111), vec2(48,23), 0.17, phase)
+				 + press_fold(p, vec2(940,113), vec2(65,29), -0.17, phase);
 		}
-		at.y += paper*strength*(0.013*flap+0.004);
-		at.x += paper*strength*0.0045*cos(gust);
-		shadow = paper*strength*(0.15*cos(gust)+0.045);
+		ink *= 1.0 + 0.095 * strength * fold;
 	}
-	vec3 ink = texture(art,at).rgb*(1.0-shadow);
 	if (strength > 0.5 && uv.x > 0.64 && uv.x < 0.85) {
-		vec2 oven = uv-vec2(0.761,0.575);
+		vec2 oven = uv-vec2(0.713,0.405);
 		float pulse = 0.68+0.18*sin(6.4*t)+0.09*sin(12.2*t)+0.05*cos(19.0*t);
 		if (abs(oven.y) < 0.11) {
 			float halo = max(0.0,1.0-length(oven*vec2(13.0,9.1)));
@@ -35,10 +36,10 @@ vec3 press_scene(sampler2D art, vec2 uv, float t, float strength) {
 			float tip = smoothstep(-0.062,-0.009,oven.y+0.015*heat);
 			ink += vec3(0.48,0.31,0.064)*halo*pulse*(0.44+1.31*tip);
 		}
-		if (uv.y > 0.69) {
+		if (uv.y > 0.49) {
 			// Only reflect fire on the illuminated stone.
 			float ripple = 0.54+0.46*sin(uv.y*189.0-5.8*t+sin(uv.x*89.0));
-			ink += vec3(0.36,0.19,0.03)*ripple*pulse*smoothstep(0.41,0.82,ink.r)*
+			ink += vec3(0.36,0.19,0.03)*ripple*pulse*smoothstep(0.31,0.76,ink.r)*
 					(1.0-smoothstep(0.022,0.084,abs(oven.x)));
 		}
 	}

@@ -30,13 +30,16 @@ func advance(now: float, step: float, playable: bool) -> void:
 	var edge: float = _totals.timeline_start + _timeline.size() * WINDOW_SECONDS
 	var start := now - step
 	while now > edge + 0.000001:
-		if playable and _timeline[-1].has("active_seconds"):
-			_timeline[-1].active_seconds += maxf(0.0, edge - start)
+		_elapsed(maxf(0.0, edge - start), playable)
 		start = maxf(start, edge)
 		_next_window()
 		edge += WINDOW_SECONDS
+	_elapsed(now - start, playable)
+
+
+func _elapsed(duration: float, playable: bool) -> void:
 	if playable and _timeline[-1].has("active_seconds"):
-		_timeline[-1].active_seconds += now - start
+		_timeline[-1].active_seconds += duration
 
 
 func _count(event: String, amount: int = 1) -> void:

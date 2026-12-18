@@ -57,9 +57,9 @@ func check_persistence() -> void:
 	var saved := FileAccess.get_sha256(path)
 	check(not loaded.append(invalid) and FileAccess.get_sha256(path) == saved, "Invalid stage was saved")
 	check(history.append(sample(3)), "Independent writer failed")
-	saved = FileAccess.get_sha256(path)
-	check(not loaded.append(sample(4)) and FileAccess.get_sha256(path) == saved, "Stale writer overwrote file")
-	check(loaded.entries[0].kills == 4 and not loaded.error_message.is_empty(), "Lost in-memory result")
+	check(loaded.append(sample(4)), "Stale writer failed to merge")
+	loaded.load_history(path)
+	check(loaded.entries[0].kills == 4 and loaded.entries[1].kills == 3, "Lost concurrent results")
 	# The nine original stages keep their numeric indexes. New maps append after them.
 	for id in ["paper-ferry", "paper-alley", "paper-shrine"]:
 		var paper := sample(1)
@@ -69,7 +69,7 @@ func check_persistence() -> void:
 	loaded.load_history(path)
 	if loaded.entries.size() >= 4:
 		check(loaded.entries[0].stage == 11 and loaded.entries[1].stage == 10 and loaded.entries[2].stage == 9, "Lost paper maps")
-		check(loaded.entries[3].stage == 3 and loaded.entries[3].version == "0.5.7", "Legacy map changed")
+		check(loaded.entries[3].stage == 4 and loaded.entries[4].stage == 3 and loaded.entries[3].version == "0.5.7", "Legacy map changed")
 	else:
 		check(false, "Could not reload mixed history")
 	var hard := sample(15)
@@ -83,6 +83,8 @@ func check_persistence() -> void:
 
 func detailed_sample() -> Dictionary:
 	var row := sample(2)
+	row.lunges = 0
+	row.heals = 0
 	row.version = ProjectSettings.get_setting("application/config/version")
 	row.timeline[0].merge(Recorder.new(1.0, 0.0).snapshot().timeline[0])
 	row.timeline[0].blocked_accuracy = 1
@@ -163,7 +165,45 @@ func check_bad_file(content: String) -> void:
 	check(FileAccess.get_file_as_string(path) == content, "Bad history was overwritten")
 
 
+func check_shared_rounds() -> void:
+	var shared := path + ".shared"
+	var a := History.new()
+	var b := History.new()
+	a.load_history(shared)
+	b.load_history(shared)
+	var first := sample(1)
+	first.round_id = "a".repeat(32)
+	first.reason = "autosave"
+	var second := first.duplicate(true)
+	second.round_id = "b".repeat(32)
+	check(a.append(first, true) and b.append(second, true), "Same-second save failed")
+	a.refresh(first.round_id)
+	check(a.entries.size() == 1 and a.entries[0].round_id == second.round_id, "Live duplicate or missing peer")
+	first.reason = "exit"
+	first.kills = 2
+	var lock := ProjectSettings.globalize_path(shared + ".lock")
+	check(DirAccess.make_dir_absolute(lock) == OK, "Cannot simulate busy writer")
+	var marker := lock.path_join("%d-%s" % [int(Time.get_unix_time_from_system()), "f".repeat(32)])
+	check(DirAccess.make_dir_absolute(marker) == OK, "Simulated lock marker failed")
+	check(a.append(first) and a._pending_files().size() == 1, "No durable fallback")
+	var fresh := History.new()
+	fresh.load_history(shared)
+	check(fresh.entries.size() == 2 and fresh.entries[0].reason == "exit" and DirAccess.dir_exists_absolute(marker),
+		"Busy reader lost fallback or stole lock")
+	check(DirAccess.rename_absolute(marker, lock.path_join("1234567890-" + "f".repeat(32))) == OK, "Cannot age lock")
+	fresh.load_history(shared)
+	check(fresh.entries.size() == 2 and fresh.entries[0].kills == 2 and fresh._pending_files().is_empty(),
+		"Restart did not merge deferred final")
+	second.reason = "defeat"
+	check(b.append(second), "Second player could not finish")
+	a.refresh()
+	check(a.entries.size() == 2 and a.entries[0].reason == "defeat" and a.entries[1].reason == "exit",
+		"Other window's final was lost")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(shared))
+
+
 func run() -> void:
+	check_shared_rounds()
 	check_persistence()
 	check_details()
 	var truncated := detailed_sample()

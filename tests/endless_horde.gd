@@ -128,10 +128,19 @@ func play(stage: int, speed: float, slowdown: bool, remembered: float = 0.0) -> 
 	var kinds := {}
 	var bosses := {}
 	var before_slowdown := 0.0
+	# 回血會改變剩餘體力，改用受傷事件確認校準後沒有再受傷。
+	var damage := [0]
+	g.hurt.connect(func(): damage[0] += 1)
+	var settled_hits := 0
+	var settled_hp := 5
 	var max_slots := 0
 	for step in 3000:
 		if g.kills >= 72 or g.state != "combat":
 			break
+		# 從每秒 3.8 鍵突然降至 0.6，或帶入過快的舊手速時，未完成的字不會救場。
+		if g.kills == (46 if slowdown else 2) and g.target_id == -1:
+			settled_hp = g.hp
+			settled_hits = damage[0]
 		var current_speed := 0.6 if slowdown and g.kills >= 44 else speed
 		if g.target_id == -1:
 			g.advance(0.28)
@@ -162,7 +171,11 @@ func play(stage: int, speed: float, slowdown: bool, remembered: float = 0.0) -> 
 		check(kinds.is_empty() and bosses.size() == 15, "Hard mode must field all fifteen bosses")
 	else:
 		check(kinds.size() == 12 and bosses.size() == 3, "Incomplete act or walking boss roster")
-	check(g.kills == 72 and g.hp == 3, "Unavoidable damage at stage %d, %.2f keys/s" % [stage, speed])
+	check(g.kills == 72 and damage[0] == settled_hits, "Damage after calibration at stage %d, %.2f keys/s" % [stage, speed])
+	if slowdown or remembered > speed:
+		check(settled_hp >= 3, "Failed to recover after abrupt speed drop")
+	else:
+		check(g.hp == 5 and damage[0] == 0, "Unavoidable damage at steady speed")
 	if slowdown:
 		check(g.horde.rate < before_slowdown * 0.6, "Pace stayed high after slowing down")
 	if speed >= 3.0:
@@ -236,7 +249,7 @@ func check_hard_picker(main) -> void:
 		event.physical_keycode = key.to_upper().unicode_at(0)
 		event.pressed = true
 		main._input(event)
-	check(g.kills == 1 and g.hp == 3 and g.state == "combat", "Cannot type the first printshop card")
+	check(g.kills == 1 and g.hp == 5 and g.state == "combat", "Cannot type the first printshop card")
 	main._return_to_title()
 	menu.open_horde_picker()
 	await click_choice(hard)
@@ -323,8 +336,13 @@ func ui() -> void:
 	for key in g.keys():
 		main._process(0.25)
 		g.press(key)
+	check(("手速 %.1f 鍵/秒" % g.horde.measured_rate) in main.get_node("%Speed").text, "Measured key rate missing")
+	for i in range(1, 8):
+		check(g.remembered_horde_rate == 0.0 and not FileAccess.file_exists(profile), "Short round saved")
+		for key in g.keys():
+			main._process(0.25)
+			g.press(key)
 	var remembered := g.remembered_horde_rate
-	check(("手速 %.1f 鍵/秒" % remembered) in main.get_node("%Speed").text, "Measured key rate missing")
 	check(remembered > 0.0 and FileAccess.file_exists(profile), "Typing sample was not saved")
 	if "--capture-horde" in OS.get_cmdline_user_args():
 		main._process(0.3)
@@ -333,14 +351,18 @@ func ui() -> void:
 		check(root.get_texture().get_image().save_png(path) == OK, "Screenshot failed")
 		print("Rendered horde: ", path)
 	g.pause()
-	check("屍潮" in main.get_node("%Restart").text and "鍵/秒" in main.get_node("%Intro").text, "Missing horde pause feedback")
-	main._retry_checkpoint()
-	check(g.horde != null and g.kills == 0 and g.stage_index == selected, "Retry did not restart the selected horde")
-	check(is_equal_approx(g.horde.rate, remembered * 0.8), "Retry missed the 80% opening speed")
+	check(main.get_node("%Restart").text == "重新選關" and "鍵/秒" in main.get_node("%Intro").text, "Missing horde pause feedback")
+	main.get_node("%Restart").pressed.emit()
+	check(g.horde == null and main.title_menu.get_node("%HordePicker").is_visible_in_tree(), "Pause did not open picker")
+	main.title_menu.handle_key(KEY_ENTER)
+	check(g.horde != null and g.kills == 0 and g.stage_index == selected, "Picker lost last selection")
+	check(is_equal_approx(g.horde.rate, remembered * 0.85), "Retry missed the 85% opening speed")
 	main._process(600)
-	check(g.state == "defeat" and "屍潮" in main.get_node("%Action").text, "Missing horde result")
+	check(g.state == "defeat" and "重新選關" in main.get_node("%Action").text, "Missing horde result")
 	main._act()
-	check(g.horde != null and g.hp == 3 and g.stage_index == selected, "Defeat replay failed")
+	check(g.horde == null and main.title_menu.get_node("%HordePicker").is_visible_in_tree(), "Defeat did not open picker")
+	main.title_menu.handle_key(KEY_ENTER)
+	check(g.horde != null and g.hp == 5 and g.stage_index == selected, "Defeat replay failed")
 	main._return_to_title()
 	check(g.horde == null and main.saved_point == saved and not FileAccess.file_exists(main.save_path), "Campaign checkpoint changed")
 	var reopened = Main.instantiate()
@@ -349,9 +371,9 @@ func ui() -> void:
 	root.add_child(reopened)
 	reopened.set_process(false)
 	reopened._start_horde(selected)
-	check(is_equal_approx(reopened.game.horde.rate, remembered * 0.8), "Relaunch lost the measured rate")
+	check(is_equal_approx(reopened.game.horde.rate, remembered * 0.85), "Relaunch lost the measured rate")
 	reopened._start_horde(selected)
-	check(is_equal_approx(reopened.game.horde.rate, remembered * 0.8), "Unplayed retry compounded the discount")
+	check(is_equal_approx(reopened.game.horde.rate, remembered * 0.85), "Unplayed retry compounded the discount")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(profile))
 	# 讓最後的合成音效在場景釋放前播完。
 	await create_timer(1.1).timeout

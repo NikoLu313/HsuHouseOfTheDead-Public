@@ -5,22 +5,62 @@ const HordeRecorder := preload("res://scripts/horde_recorder.gd")
 const ReadingRules := preload("res://scripts/reading_rules.gd")
 # 單獨出牌也能確定讀音。牌面的首鍵和手上的輸入都由 LevelGame 的許氏表產生。
 const CHARACTERS := [
-	{"車":"ㄔㄜ", "票":"ㄆㄧㄠˋ", "道":"ㄉㄠˋ", "燈":"ㄉㄥ", "門":"ㄇㄣˊ", "站":"ㄓㄢˋ", "剪":"ㄐㄧㄢˇ",
+	{"晨": "ㄔㄣˊ", "暮": "ㄇㄨˋ", "夏": "ㄒㄧㄚˋ", "冬": "ㄉㄨㄥ", "秋": "ㄑㄧㄡ",
+		"春": "ㄔㄨㄣ", "暗": "ㄢˋ", "晴": "ㄑㄧㄥˊ", "雲": "ㄩㄣˊ", "雷": "ㄌㄟˊ",
+		"閃": "ㄕㄢˇ", "速": "ㄙㄨˋ", "快": "ㄎㄨㄞˋ", "慢": "ㄇㄢˋ", "遲": "ㄔˊ",
+		"趕": "ㄍㄢˇ", "等": "ㄉㄥˇ", "追": "ㄓㄨㄟ", "跑": "ㄆㄠˇ", "踏": "ㄊㄚˋ",
+		"逃": "ㄊㄠˊ", "躲": "ㄉㄨㄛˇ", "尋": "ㄒㄩㄣˊ", "查": "ㄔㄚˊ", "換": "ㄏㄨㄢˋ",
+		"送": "ㄙㄨㄥˋ", "搭": "ㄉㄚ", "紅": "ㄏㄨㄥˊ", "藍": "ㄌㄢˊ", "綠": "ㄌㄩˋ",
+		"黃": "ㄏㄨㄤˊ", "直": "ㄓˊ", "南": "ㄋㄢˊ", "北": "ㄅㄟˇ", "東": "ㄉㄨㄥ",
+		"西": "ㄒㄧ",
+		"車":"ㄔㄜ", "票":"ㄆㄧㄠˋ", "道":"ㄉㄠˋ", "燈":"ㄉㄥ", "門":"ㄇㄣˊ", "站":"ㄓㄢˋ", "剪":"ㄐㄧㄢˇ",
 	 "軌":"ㄍㄨㄟˇ", "煤":"ㄇㄟˊ", "鈴":"ㄌㄧㄥˊ", "鎖":"ㄙㄨㄛˇ", "鈕":"ㄋㄧㄡˇ", "臺":"ㄊㄞˊ", "箱":"ㄒㄧㄤ",
 	 "鐘":"ㄓㄨㄥ", "鉗":"ㄑㄧㄢˊ", "霧":"ㄨˋ", "頁":"ㄧㄝˋ", "盒":"ㄏㄜˊ", "刻":"ㄎㄜˋ", "班":"ㄅㄢ", "風":"ㄈㄥ",
 	 "閘":"ㄓㄚˊ", "柱":"ㄓㄨˋ", "椅":"ㄧˇ", "橋":"ㄑㄧㄠˊ", "傘":"ㄙㄢˇ", "牆":"ㄑㄧㄤˊ", "煙":"ㄧㄢ", "夜":"ㄧㄝˋ",
 	 "亭": "ㄊㄧㄥˊ", "板": "ㄅㄢˇ", "封": "ㄈㄥ"},
-	{"寶":"ㄅㄠˇ", "狼":"ㄌㄤˊ", "月":"ㄩㄝˋ", "獵":"ㄌㄧㄝˋ", "弩":"ㄋㄨˇ", "銀":"ㄧㄣˊ", "盔":"ㄎㄨㄟ",
+	{"妖": "ㄧㄠ", "怪": "ㄍㄨㄞˋ", "龍": "ㄌㄨㄥˊ", "蛇": "ㄕㄜˊ", "鷹": "ㄧㄥ",
+		"虎": "ㄏㄨˇ", "熊": "ㄒㄩㄥˊ", "豹": "ㄅㄠˋ", "鹿": "ㄌㄨˋ", "獸": "ㄕㄡˋ",
+		"尾": "ㄨㄟˇ", "皮": "ㄆㄧˊ", "肉": "ㄖㄡˋ", "心": "ㄒㄧㄣ", "肺": "ㄈㄟˋ",
+		"眼": "ㄧㄢˇ", "嘴": "ㄗㄨㄟˇ", "耳": "ㄦˇ", "鼻": "ㄅㄧˊ", "唇": "ㄔㄨㄣˊ",
+		"臉": "ㄌㄧㄢˇ", "拳": "ㄑㄩㄢˊ", "刀": "ㄉㄠ", "斧": "ㄈㄨˇ", "砲": "ㄆㄠˋ",
+		"箭": "ㄐㄧㄢˋ", "革": "ㄍㄜˊ", "羽": "ㄩˇ",
+		"寶":"ㄅㄠˇ", "狼":"ㄌㄤˊ", "月":"ㄩㄝˋ", "獵":"ㄌㄧㄝˋ", "弩":"ㄋㄨˇ", "銀":"ㄧㄣˊ", "盔":"ㄎㄨㄟ",
 	 "盾":"ㄉㄨㄣˋ", "塔":"ㄊㄚˇ", "鐘":"ㄓㄨㄥ", "劍":"ㄐㄧㄢˋ", "袍":"ㄆㄠˊ", "燭":"ㄓㄨˊ", "火":"ㄏㄨㄛˇ",
 	 "棺":"ㄍㄨㄢ", "宴":"ㄧㄢˋ", "蝠":"ㄈㄨˊ", "霜":"ㄕㄨㄤ", "牙":"ㄧㄚˊ", "墓":"ㄇㄨˋ", "弓":"ㄍㄨㄥ",
 	 "旗":"ㄑㄧˊ", "刺":"ㄘˋ", "絲":"ㄙ", "鏈":"ㄌㄧㄢˋ", "舞":"ㄨˇ", "刃":"ㄖㄣˋ", "甲":"ㄐㄧㄚˇ", "骨":"ㄍㄨˇ", "影":"ㄧㄥˇ",
 	 "吠": "ㄈㄟˋ", "瓷": "ㄘˊ", "孔": "ㄎㄨㄥˇ"},
-	{"海":"ㄏㄞˇ", "潮":"ㄔㄠˊ", "港":"ㄍㄤˇ", "錨":"ㄇㄠˊ", "船":"ㄔㄨㄢˊ", "燈":"ㄉㄥ", "魚":"ㄩˊ",
+	{"天": "ㄊㄧㄢ", "雲": "ㄩㄣˊ", "霞": "ㄒㄧㄚˊ", "夕": "ㄒㄧ", "陽": "ㄧㄤˊ",
+		"雨": "ㄩˇ", "雪": "ㄒㄩㄝˇ", "雷": "ㄌㄟˊ", "電": "ㄉㄧㄢˋ", "虹": "ㄏㄨㄥˊ",
+		"暗": "ㄢˋ", "亮": "ㄌㄧㄤˋ", "濃": "ㄋㄨㄥˊ", "淡": "ㄉㄢˋ", "清": "ㄑㄧㄥ",
+		"濁": "ㄓㄨㄛˊ", "淺": "ㄑㄧㄢˇ", "淹": "ㄧㄢ", "濕": "ㄕ", "沉": "ㄔㄣˊ",
+		"游": "ㄧㄡˊ", "泳": "ㄩㄥˇ", "蛙": "ㄨㄚ", "鯉": "ㄌㄧˇ", "鯛": "ㄉㄧㄠ",
+		"鰻": "ㄇㄢˊ", "魷": "ㄧㄡˊ", "蛋": "ㄉㄢˋ", "蟲": "ㄔㄨㄥˊ", "鳥": "ㄋㄧㄠˇ",
+		"鴨": "ㄧㄚ", "鷗": "ㄡ",
+		"海":"ㄏㄞˇ", "潮":"ㄔㄠˊ", "港":"ㄍㄤˇ", "錨":"ㄇㄠˊ", "船":"ㄔㄨㄢˊ", "燈":"ㄉㄥ", "魚":"ㄩˊ",
 	 "網":"ㄨㄤˇ", "瓶":"ㄆㄧㄥˊ", "塔":"ㄊㄚˇ", "浮":"ㄈㄨˊ", "螺":"ㄌㄨㄛˊ", "囊":"ㄋㄤˊ", "礁":"ㄐㄧㄠ",
 	 "沙":"ㄕㄚ", "貝":"ㄅㄟˋ", "客":"ㄎㄜˋ", "鹽":"ㄧㄢˊ", "刺":"ㄘˋ", "索":"ㄙㄨㄛˇ", "霧":"ㄨˋ",
 	 "蟹":"ㄒㄧㄝˋ", "琴":"ㄑㄧㄣˊ", "笛":"ㄉㄧˊ", "浪":"ㄌㄤˋ", "岸":"ㄢˋ", "鉤":"ㄍㄡ", "槳":"ㄐㄧㄤˇ", "珠":"ㄓㄨ", "鰭":"ㄑㄧˊ",
 	 "纜": "ㄌㄢˇ", "幕": "ㄇㄨˋ", "瞳": "ㄊㄨㄥˊ"},
 	{
+		"春": "ㄔㄨㄣ", "聯": "ㄌㄧㄢˊ", "廟": "ㄇㄧㄠˋ", "宇": "ㄩˇ", "神": "ㄕㄣˊ",
+		"像": "ㄒㄧㄤˋ", "祭": "ㄐㄧˋ", "品": "ㄆㄧㄣˇ", "石": "ㄕˊ", "獅": "ㄕ",
+		"祖": "ㄗㄨˇ", "先": "ㄒㄧㄢ", "家": "ㄐㄧㄚ", "譜": "ㄆㄨˇ", "紅": "ㄏㄨㄥˊ",
+		"包": "ㄅㄠ", "喜": "ㄒㄧˇ", "宴": "ㄧㄢˋ", "新": "ㄒㄧㄣ", "娘": "ㄋㄧㄤˊ",
+		"嫁": "ㄐㄧㄚˋ", "衣": "ㄧ", "胭": "ㄧㄢ", "脂": "ㄓ", "絹": "ㄐㄩㄢˋ",
+		"扇": "ㄕㄢˋ", "彩": "ㄘㄞˇ", "帶": "ㄉㄞˋ", "筆": "ㄅㄧˇ", "尖": "ㄐㄧㄢ",
+		"巾": "ㄐㄧㄣ", "街": "ㄐㄧㄝ", "稻": "ㄉㄠˋ", "草": "ㄘㄠˇ", "堆": "ㄉㄨㄟ",
+		"平": "ㄆㄧㄥˊ", "安": "ㄢ", "符": "ㄈㄨˊ", "迎": "ㄧㄥˊ", "親": "ㄑㄧㄣ",
+		"隊": "ㄉㄨㄟˋ", "戲": "ㄒㄧˋ", "袋": "ㄉㄞˋ", "回": "ㄏㄨㄟˊ", "眸": "ㄇㄡˊ",
+		"打": "ㄉㄚˇ", "臺": "ㄊㄞˊ", "斷": "ㄉㄨㄢˋ", "裂": "ㄌㄧㄝˋ", "失": "ㄕ",
+		"蹤": "ㄗㄨㄥ", "爐": "ㄌㄨˊ", "冒": "ㄇㄠˋ", "小": "ㄒㄧㄠˇ", "深": "ㄕㄣ",
+		"河": "ㄏㄜˊ", "面": "ㄇㄧㄢˋ", "倒": "ㄉㄠˋ", "鑼": "ㄌㄨㄛˊ", "齊": "ㄑㄧˊ",
+		"鳴": "ㄇㄧㄥˊ", "刀": "ㄉㄠ", "針": "ㄓㄣ", "棉": "ㄇㄧㄢˊ", "紗": "ㄕㄚ",
+		"絨": "ㄖㄨㄥˊ", "旗": "ㄑㄧˊ", "裙": "ㄑㄩㄣˊ", "褲": "ㄎㄨˋ", "帽": "ㄇㄠˋ",
+		"釦": "ㄎㄡˋ", "襪": "ㄨㄚˋ", "頭": "ㄊㄡˊ", "臉": "ㄌㄧㄢˇ", "眉": "ㄇㄟˊ",
+		"眼": "ㄧㄢˇ", "鼻": "ㄅㄧˊ", "嘴": "ㄗㄨㄟˇ", "髮": "ㄈㄚˇ", "手": "ㄕㄡˇ",
+		"腳": "ㄐㄧㄠˇ", "指": "ㄓˇ", "心": "ㄒㄧㄣ", "淚": "ㄌㄟˋ", "笑": "ㄒㄧㄠˋ",
+		"怕": "ㄆㄚˋ", "驚": "ㄐㄧㄥ", "夢": "ㄇㄥˋ", "醒": "ㄒㄧㄥˇ", "魂": "ㄏㄨㄣˊ",
+		"鬼": "ㄍㄨㄟˇ",
 		"渡": "ㄉㄨˋ", "船": "ㄔㄨㄢˊ", "魚": "ㄩˊ", "岸": "ㄢˋ", "港": "ㄍㄤˇ", "橋": "ㄑㄧㄠˊ",
 		"槳": "ㄐㄧㄤˇ", "網": "ㄨㄤˇ", "繩": "ㄕㄥˊ", "銅": "ㄊㄨㄥˊ", "剪": "ㄐㄧㄢˇ", "線": "ㄒㄧㄢˋ",
 		"犬": "ㄑㄩㄢˇ", "店": "ㄉㄧㄢˋ", "偶": "ㄡˇ", "竹": "ㄓㄨˊ", "骨": "ㄍㄨˇ", "布": "ㄅㄨˋ",
@@ -40,14 +80,21 @@ const CHARACTERS := [
 		"笠": "ㄌㄧˋ", "絲": "ㄙ", "哭": "ㄎㄨ"
 	}
 ]
-const OPENING_CROWD := 16
+const OPENING_CROWD := 20
+const REFILL_THRESHOLD := 24
 const WorldLexicon := preload("res://scripts/world_lexicon.gd")
-const NORMAL_LIMIT := 24
+const NORMAL_LIMIT := 26
 const BURST_SIZE := 6
 const BURST_INTERVAL := 0.32
 const BURST_SECONDS := 6.0
 const SAMPLE_WINDOW := 10
+const OPENING_FACTOR := 0.85
+const SAVE_AFTER := 8
 const QUEUE_LIMIT := NORMAL_LIMIT + BURST_SIZE
+const MAX_HP := 5
+const STRIKE_SECONDS := 0.5
+const HEAL_KILLS := 50
+var heal_progress := 0
 const FRONT_SLOTS := 4
 const ELITE_SPEED := 1.18
 # Anchor coordinates are fractions of the projected floor width. Berths only
@@ -77,7 +124,6 @@ var _window: Array[Dictionary] = []
 var _correct := 0
 var _wrong := 0
 var _slow_words := 0
-var _word_rate := 0.0
 var clock := 0.0
 var next_burst_after := 12.0
 var completed_words := 0
@@ -86,6 +132,21 @@ var measured_rate := 0.0
 var has_history := false
 var active_seconds := 0.0
 var mean_keys := 3.5
+var _kill_interval := 1.6
+var _last_kill := -1.0
+
+
+static var _common_bank := {}
+
+
+static func common_bank() -> Dictionary:
+	if _common_bank.is_empty():
+		for sound: String in WorldLexicon.COMMON_GLYPHS:
+			for glyph in WorldLexicon.COMMON_GLYPHS[sound]:
+				assert(not _common_bank.has(glyph))
+				_common_bank[glyph] = ReadingRules.resolve(glyph, sound, true)
+		_common_bank.make_read_only()
+	return _common_bank
 
 
 static func _character_bank(world: int) -> Dictionary:
@@ -107,7 +168,7 @@ func _init(world: int, remembered_rate: float = 0.0) -> void:
 	has_history = remembered_rate > 0.0
 	if has_history:
 		measured_rate = remembered_rate
-		rate = 0.80 * remembered_rate
+		rate = OPENING_FACTOR * remembered_rate
 	bosses_only = world == Campaign.STAGES[Campaign.FINAL_STAGE].world
 	if bosses_only:
 		# 依既有屍潮讀音合併四區單字；不拆終戰長文，也不重複加權同一個字。
@@ -115,8 +176,21 @@ func _init(world: int, remembered_rate: float = 0.0) -> void:
 			bank.merge(_character_bank(district))
 	else:
 		bank = _character_bank(world)
-	deck = bank.keys()
-	deck.shuffle()
+	# 主題字與通用字去重。首輪每三題預排一個主題字，首鍵衝突時由選牌器順延。
+	var themed := bank.keys()
+	var general := []
+	for glyph: String in common_bank():
+		if not bank.has(glyph):
+			general.append(glyph)
+	bank.merge(common_bank())
+	themed.shuffle()
+	general.shuffle()
+	while not themed.is_empty() or not general.is_empty():
+		if not themed.is_empty():
+			deck.append(themed.pop_back())
+		for i in 2:
+			if not general.is_empty():
+				deck.append(general.pop_back())
 	if bosses_only:
 		elite_pool = Campaign.WALKING_BOSSES.keys()
 		return
@@ -147,19 +221,19 @@ func kind(id: int) -> String:
 
 func rear_berth(enemies: Array, side: int, id: int) -> int:
 	var occupied := {}
-	var columns := {}
 	for enemy in enemies:
 		if enemy.slot < 0 and enemy.side == side:
+			# 跟進怪走過半程後，起點已可容納下一隻。
+			if id > 10 and enemy.get("follow_progress", 0.0) >= 0.5:
+				continue
 			occupied[enemy.berth] = true
-			columns[int(enemy.berth) % REAR_X.size()] = true
-	var berth := floori((id - 1) / 2.0) % (REAR_X.size() * 2)
-	# 先補同側後排缺的橫向位置，避免後援全擠在前排身後，空位長時間沒路可走。
-	if columns.size() < REAR_X.size():
-		while columns.has(berth % REAR_X.size()):
-			berth = (berth + 1) % (REAR_X.size() * 2)
-	while occupied.has(berth):
-		berth = (berth + 1) % QUEUE_LIMIT
-	return berth
+	# 先補每側的六個遠景位置，再向中景加排。不同排錯開橫向起點。
+	var start := floori((id - 1) / 2.0) % REAR_X.size()
+	for i in QUEUE_LIMIT:
+		var berth := i - i % REAR_X.size() + (start + i) % REAR_X.size()
+		if not occupied.has(berth):
+			return berth
+	return QUEUE_LIMIT
 
 
 static func waiting_x(enemy: Dictionary, now: float) -> float:
@@ -167,9 +241,9 @@ static func waiting_x(enemy: Dictionary, now: float) -> float:
 		return enemy.plaza_mark.x
 	var age := now - float(enemy.entry_time)
 	var berth := int(enemy.berth)
-	var wing := float(REAR_X[berth % REAR_X.size()]) + 0.024 * (floori(berth / float(REAR_X.size())) % 2)
+	var wing := float(REAR_X[berth % REAR_X.size()]) + 0.034 * (floori(berth / float(REAR_X.size())) % 2)
 	var side := int(enemy.side)
-	var arrival := 0.038 * (1.0 - smoothstep(0.0, 4.0, age))
+	var arrival := (0.038 if enemy.id <= 10 else 0.012) * (1.0 - smoothstep(0.0, 4.0, age))
 	# Keep heads inside the viewport when a wing reinforcement immediately lights up.
 	return clampf(0.5 + side * (0.5 - wing + arrival + 0.007 * sin(age * 0.66 + enemy.id)), 0.09, 0.91)
 
@@ -201,13 +275,15 @@ static func clear_route(start: float, end: float, duration: float, other: Dictio
 
 func choose_landing(enemy: Dictionary, candidates: Array, enemies: Array, now: float) -> float:
 	var start := waiting_x(enemy, now)
+	if enemy.has("follow_slot"):
+		start = lerpf(start, enemy.follow_lane, smoothstep(0.0, 1.0, enemy.follow_progress))
 	var duration := arrival_budget(enemy, enemies)
 	var best := -1.0
 	var lowest_cost := INF
 	var front := enemies.filter(func(e: Dictionary) -> bool: return e.slot >= 0)
 	for end: float in candidates:
 		var span := absf(end - start)
-		if span > 0.26:
+		if span > 0.26 or (enemy.has("follow_slot") and absf(end - enemy.follow_lane) > 0.15):
 			continue
 		# Prefer a short visible diagonal. A shorter clear route can still fill a gap.
 		var cost := absf(span - 0.115) + (0.015 if (end - start) * enemy.side > 0.0 else 0.0)
@@ -258,13 +334,26 @@ func spawned(id: int, now: float, live_count: int) -> void:
 		if burst_left > 0:
 			next_spawn = now + BURST_INTERVAL
 			return
-	var target := OPENING_CROWD + mini(6, floori(rate * minf(now / 30.0, 1.0)))
-	if live_count < target:
-		next_spawn = now + clampf(0.24 / rate, 0.10, 0.24)
-		return
-	# rate 已經包含適應期，避免遊戲拖長後再把補怪頻率降到八四折。
-	var pair_time := 2.0 * mean_keys / rate
-	next_spawn = now + (0.62 if id % 2 == 1 else maxf(0.75, pair_time - 0.62))
+	next_spawn = now + (clampf(0.24 / rate, 0.10, 0.24) if id <= 10 else _refill_delay(live_count))
+
+
+func _refill_delay(live_count: int) -> float:
+	if live_count < OPENING_CROWD:
+		return 0.16
+	if live_count < REFILL_THRESHOLD:
+		return clampf(_kill_interval * 0.24, 0.12, 0.40)
+	if live_count < NORMAL_LIMIT:
+		return clampf(_kill_interval * 0.72, 0.24, 1.4)
+	return INF
+
+
+func refill_after_kill(now: float, live_count: int) -> void:
+	# 密度只跟隨實際擊殺節奏。爆發期間保留原本的六隻增援時序。
+	if _last_kill >= 0.0:
+		_kill_interval = lerpf(_kill_interval, clampf(now - _last_kill, 0.1, 4.0), 0.30)
+	_last_kill = now
+	if burst_left == 0:
+		next_spawn = minf(next_spawn, now + _refill_delay(live_count))
 
 
 func note_key(accepted: bool) -> void:
@@ -274,26 +363,13 @@ func note_key(accepted: bool) -> void:
 		_wrong += 1
 
 
-func slowed_during_word(entered: int) -> bool:
-	# 讀牌快慢不改全場手速。明顯慢下來只為這個字留時間，完成就清除。
-	if active_seconds < 1.0 or entered <= 0:
-		return false
-	var observed := maxf(0.18, entered / active_seconds)
-	if observed >= rate * 0.52 or (_word_rate > 0 and observed >= _word_rate):
-		return false
-	if recorder and _word_rate == 0:
-		recorder.slowdown(rate, measured_rate)
-	_word_rate = observed
-	return true
-
-
 func load_factor(now: float) -> float:
 	if now < _recovery_until:
 		return 0.8
 	if now < burst_until:
 		return 1.05
 	if now < 20:
-		return 0.80
+		return OPENING_FACTOR
 	if now < 60:
 		return lerpf(0.85, 0.90, (now - 20.0) / 40.0)
 	return lerpf(0.90, 1.0, clampf((now - 60.0) / 120.0, 0.0, 1.0))
@@ -328,6 +404,10 @@ func _adjust_rate(keys: int, now: float, slack: float, sample: float, decision: 
 		# 首次開局不沿用預設值壓迫慢速玩家。只在完整打完一字後校準。
 		action = "calibrate"
 		rate = minf(rate, maxf(0.18, desired))
+	elif _slow_words == 1 and sample < rate * 0.4:
+		# 速度落差很大時，打完整字才放慢下一張，避免首鍵就改變本次撲擊。
+		action = "ease"
+		rate = maxf(0.18, sample * 0.95)
 	elif _slow_words >= 2:
 		# 已換成較慢的打法，避免前段快打樣本讓下一字立刻回升。
 		action = "slow_pair"
@@ -344,7 +424,7 @@ func _adjust_rate(keys: int, now: float, slack: float, sample: float, decision: 
 			rate = minf(rate + 0.12, desired)
 		elif warmup and accurate and recovered:
 			action = "warmup"
-			rate = maxf(rate, minf(rate + 0.12, pace * 0.8))
+			rate = maxf(rate, minf(rate + 0.12, pace * OPENING_FACTOR))
 		elif recorder:
 			action = "blocked"
 			if not warmup and not full:
@@ -363,6 +443,17 @@ func _adjust_rate(keys: int, now: float, slack: float, sample: float, decision: 
 			"correct_in_window": good, "wrong_in_window": wrong, "ample": ample,
 			"slow_words": _slow_words, "pace": pace, "factor": factor, "desired": desired,
 			"hit_cooldown": maxf(0.0, 10.0 - (now - _last_hit))})
+
+
+func earn_heal(hp: int) -> bool:
+	if hp >= MAX_HP:
+		heal_progress = 0
+		return false
+	heal_progress += 1
+	if heal_progress < HEAL_KILLS:
+		return false
+	heal_progress = 0
+	return true
 
 
 func take_hit(now: float) -> void:
@@ -402,7 +493,6 @@ func finished(keys: int, now: float, slack: float = 0.0, effective_rate: float =
 		decision.action = "skipped"
 	_correct = 0
 	_wrong = 0
-	_word_rate = 0.0
 	if recorder:
 		decision.after = rate
 		decision.measured_rate = measured_rate
@@ -447,30 +537,97 @@ func arrival_budget(enemy: Dictionary, enemies: Array) -> float:
 	for other in enemies:
 		if other.slot >= 0 and other.id != enemy.id:
 			workload += float(other.get("key_count", mean_keys))
-	var margin := 1.6 if clock < burst_until else 2.90
-	var seconds := margin + workload / rate
+	# 開場四張牌維持景深，首殺後縮短後續補位的空檔。
+	var margin := 2.90 if completed_words == 0 else 0.75
+	if clock < burst_until:
+		margin = 0.35
+	var seconds := margin + workload / rate * (0.70 if clock < burst_until else 1.0)
 	return maxf(travel_seconds(elite), seconds / ELITE_SPEED if elite else seconds)
 
 
-func reserve_time(enemies: Array, locked: int, entered: int, reason: String = "refill") -> void:
-	# 先留出打完鎖定字的時間，再依出手順序累加每張牌的讀牌、按鍵與收音。
-	# 僅在換牌、鎖定或受傷時執行。兩次事件間，敵人照常往前走。
+func _attack_order(enemies: Array) -> Array:
 	var visible := enemies.filter(func(e: Dictionary) -> bool: return e.slot >= 0)
 	visible.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
-		if a.id == locked or b.id == locked:
-			return a.id == locked and b.id != locked
 		return a.seconds_left < b.seconds_left)
-	var budget := 0.45
-	for enemy in visible:
-		var remaining := int(enemy.key_count) - (entered if enemy.id == locked else 0)
-		# 手速已含看牌，不為每張重複加讀牌時間。急遽放慢的保護限當前字。
-		var speed := _word_rate if enemy.id == locked and _word_rate > 0 else rate
-		budget += remaining / speed
-		if locked < 0:
-			budget = maxf(budget, 2.1)
+	return visible
+
+
+func _front_rate() -> float:
+	return maxf(rate, minf(measured_rate, rate * 1.18)) if clock < burst_until else rate
+
+
+# 一條亮牌路線只留一名跟進者。尚未接手前無字牌、無攻擊倒數。
+func assign_followers(enemies: Array, ready_before: float) -> void:
+	var lanes := {}
+	var occupied := []
+	var pool := []
+	for enemy in enemies:
+		if enemy.slot >= 0:
+			lanes[enemy.slot] = enemy.route_to
+		elif enemy.has("follow_slot"):
+			occupied.append(enemy.follow_slot)
+		elif enemy.entry_time <= ready_before:
+			pool.append(enemy)
+	if lanes.size() < FRONT_SLOTS or occupied.size() == FRONT_SLOTS:
+		return
+	for slot in occupied:
+		lanes.erase(slot)
+	for slot in lanes:
+		var best := -1
+		var cost := INF
+		for i in pool.size():
+			var distance := absf(waiting_x(pool[i], clock) - lanes[slot])
+			# 等待順序也計入成本，避免兩翼或大型怪一直排不到。
+			var score := distance + 0.055 * i
+			if score < cost:
+				cost = score
+				best = i
+		if best < 0:
+			break
+		var next: Dictionary = pool.pop_at(best)
+		next.follow_slot = slot
+		next.follow_lane = lanes[slot]
+		next.follow_progress = 0.0
+
+
+func advance_follower(enemy: Dictionary, delta: float) -> void:
+	var rush := clampf(burst_until - (clock - delta), 0.0, delta)
+	var duration := clampf(8.0 / rate, 3.4, 7.0)
+	enemy.follow_progress = minf(1.0, enemy.follow_progress + (delta + rush) / duration)
+
+
+func follow_up(enemies: Array) -> void:
+	reserve_time(enemies, "follow")
+
+
+func press_front(enemies: Array) -> void:
+	# 首隻增援到場就壓縮前排空檔。只改剩餘時間，不移動腳底或重置攻擊預告。
+	reserve_time(enemies, "surge")
+
+
+func reserve_time(enemies: Array, reason: String = "refill") -> void:
+	var surge := clock < burst_until
+	var budget := 0.50 if surge else 0.80
+	var first := true
+	# 只在換牌、增援或受傷時排定攻擊，不依輸入進度更動倒數。
+	var speed := _front_rate()
+	for enemy in _attack_order(enemies):
+		var remaining := int(enemy.key_count)
+		# 增援時後三隻縮短跟進間隔，輪到出手時仍保留完整首鍵反應時間。
+		var spacing := 0.48 if surge else 0.78
+		budget += remaining / speed * (1.0 if first or reason == "hit" else spacing)
+		budget = maxf(budget, 3.6 if reason == "hit" else 2.35)
+		first = false
+		if reason == "surge":
+			enemy.seconds_left = minf(enemy.seconds_left, budget)
+			budget = enemy.seconds_left
+			continue
+		# 必須完成整字才換手。依下一張的完整鍵數一次安排出手時間。
+		if reason == "follow" and clock - _last_hit > 3.0:
+			enemy.seconds_left = minf(enemy.seconds_left, budget + (0.35 if surge else 0.60))
 		# 一旦出現正式攻擊預告，補位不能讓紅牌突然消失。
 		if reason == "refill" and enemy.seconds_left <= 1.25:
 			continue
 		if recorder and budget > enemy.seconds_left:
-			recorder.extended(budget - enemy.seconds_left, reason)
+			recorder.extended(budget - enemy.seconds_left, "refill" if reason == "follow" else reason)
 		enemy.seconds_left = maxf(enemy.seconds_left, budget)

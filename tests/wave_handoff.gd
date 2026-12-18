@@ -219,25 +219,32 @@ func check_pressure(endless: bool) -> void:
 	var tag := "Horde" if endless else "Campaign"
 	var a: Dictionary = g.enemies[3]
 	var b: Dictionary = g.enemies[0]
-	var ordinary_time := g.seconds_left(a)
+	var health := 5 if endless else 3
+	var attacker := g.nearest_enemy() if endless else a
+	var waiting := a if endless else b
+	var ordinary_time := g.seconds_left(attacker)
 	check(g.press(a.first_key), tag + " lock")
-	var predicted := g.seconds_left(a)
-	check(g.attacking_enemy().id == a.id and predicted < ordinary_time, tag + " no pressure on far lock")
+	var predicted := g.seconds_left(attacker)
+	check(g.attacking_enemy().id == attacker.id and g.target_id == a.id, tag + " wrong lock or attacker")
+	if endless:
+		check(attacker.id != a.id and is_equal_approx(predicted, ordinary_time), "Horde first key changed attack")
+	else:
+		check(predicted < ordinary_time, "Campaign no pressure on far lock")
 	var before := g.combat_time
 	g.advance(3.0)
 	check(g.backspace() and g.press(a.first_key), tag + " retype")
 	check(not g.press("q"), tag + " accepted invalid key")
-	check(is_equal_approx(g.seconds_left(a), predicted - 3.0), tag + " same prefix refreshed protection")
+	check(is_equal_approx(g.seconds_left(attacker), predicted - 3.0), tag + " same prefix refreshed protection")
 	g.advance(predicted - 3.01)
-	var hold := float(b.progress)
-	check(g.hp == 3 and g.attacking_enemy().id == a.id and a.progress > 0.99, tag + " wrong attacker")
+	var hold := float(waiting.progress)
+	check(g.hp == health and g.attacking_enemy().id == attacker.id and attacker.progress > 0.99, tag + " wrong attacker")
 	g.advance(0.02)
-	check(g.hp == 2 and a.progress < 0.3 and is_equal_approx(a.get("contact_at", -1.0), before + predicted),
+	check(g.hp == health - 1 and attacker.progress < 0.3 and is_equal_approx(attacker.get("contact_at", -1.0), before + predicted),
 		tag + " hit timing or recoil")
-	check(b.progress >= hold and not b.has("contact_at") and g.target_id == a.id, tag + " queue retreated or attacked")
+	check(waiting.progress >= hold and not waiting.has("contact_at") and g.target_id == a.id, tag + " queue retreated or attacked")
 	check(g.pace.samples == 0, tag + " counted a partial word")
 	g.advance(0.15)
-	check(g.hp == 2, tag + " double hit")
+	check(g.hp == health - 1, tag + " double hit")
 
 
 func check_cadence() -> void:

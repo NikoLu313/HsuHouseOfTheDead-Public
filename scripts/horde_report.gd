@@ -7,7 +7,7 @@ const PALE := Color("#f0f4ed")
 const MINT := Color("#82dac6")
 const MUTED := Color("#afc3c5")
 const RED := Color("#ff947f")
-const REASONS := {"live": "進行中", "defeat": "體力耗盡", "title": "回首頁", "retry": "重新開始", "exit": "離開遊戲", "victory": "通關"}
+const REASONS := {"live": "進行中", "autosave": "自動保存", "defeat": "體力耗盡", "title": "回首頁", "retry": "重新開始", "exit": "離開遊戲", "victory": "通關"}
 const GROUPS := [
 	["打字習慣", "選敵均時", "鎖定後均時", "鎖定前錯鍵", "鎖定後錯鍵", "有效退格"],
 	["出手壓力", "先打最急", "倒數中位數", "剩 1 秒內擊退", "字中保護", "各牌補秒合計"],
@@ -157,6 +157,7 @@ func _ready() -> void:
 
 func _fit_banner() -> void:
 	var compact := size.x < 1000
+	_details.get_parent().add_theme_constant_override("separation", 2 if size.y < 630 else 9)
 	_heading.add_theme_font_size_override("font_size", 16 if compact else 17)
 	_summary.add_theme_font_size_override("font_size", 17 if compact else 20)
 	_comparison.add_theme_font_size_override("font_size", 14 if compact else 15)
@@ -296,6 +297,9 @@ func _select(i: int) -> void:
 	else:
 		_show_horde(r)
 	_axis.text = "紅點代表受傷　·　移動滑鼠或按 ← → 看各時段"
+	if not _campaign:
+		_axis.text = "全場飛撲 %s　回血 %s　·　紅點為受傷　← → 看時段" % [
+			str(r.get("lunges", "未記錄")), str(r.get("heals", "未記錄"))]
 	_set_interval(r.timeline.size() - 1)
 
 
@@ -342,6 +346,13 @@ func _show_horde(r: Dictionary) -> void:
 		_metrics[j].text = values[j]
 	_line.text = "無牌 %.1f 秒　·　有效 %d 鍵　·　錯 %d 鍵　·　倒數取每次擊退前最先出手的敵人" % [
 		r.wait_seconds, r.effective_keys, r.wrong]
+	if r.has("density_seconds"):
+		_line.text += "\n全場" + _density_text(r)
+
+
+func _density_text(row: Dictionary) -> String:
+	return "平均隻數　遠景 %.1f　中景 %.1f　前景 %.1f　｜　後景空窗 %.2f 秒" % [
+		row.far_avg, row.mid_avg, row.near_avg, row.far_empty_seconds]
 
 
 func _campaign_details(bucket: Dictionary, start: int, end: float) -> String:
@@ -375,6 +386,10 @@ func _set_interval(index: int) -> void:
 				bucket.blocked_window, bucket.blocked_accuracy, bucket.blocked_slack, bucket.blocked_hit]
 		else:
 			details += " 鍵/秒"
+		if bucket.has("density_seconds"):
+			details += "\n" + _density_text(bucket)
+		if bucket.has("lunges"):
+			details += ("　｜　" if bucket.has("density_seconds") else "\n") + "飛撲 %d  回血 %d" % [bucket.lunges, bucket.heals]
 		_details.text = details
 	_bars.queue_redraw()
 

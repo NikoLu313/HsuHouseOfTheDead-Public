@@ -43,6 +43,7 @@ func _ready() -> void:
 			option.pressed.connect(boss_requested.emit.bind(stage, form))
 			%BossChoices.add_child(option)
 	%HordeMode.pressed.connect(open_horde_picker)
+	%HordeRandom.pressed.connect(func(): horde_requested.emit(randi_range(0, LevelGame.STAGES.size() - 1)))
 	%HordeBack.pressed.connect(_close_book.bind(%HordePicker, %HordeMode))
 	for stage in LevelGame.Campaign.FINAL_STAGE:
 		var place: Dictionary = LevelGame.STAGES[stage]
@@ -83,6 +84,7 @@ func _fit_poster() -> void:
 	%MenuOptions.add_theme_constant_override("separation", roundi(lerpf(2, 4, room)))
 	$Poster/HintSpace.custom_minimum_size.y = roundf(lerpf(7, 12, room))
 	$HowToPanel/Center/Sheet/Content.add_theme_constant_override("separation", roundi(lerpf(3, 9, room)))
+	%HordePicker/Sheet/Content/Header/Subtitle.text = "選擇關卡" if size.x >= 1000 else ""
 	%HordePicker/Sheet/Content.add_theme_constant_override("separation", roundi(lerpf(5, 8, room)))
 	%HordeChoices.add_theme_constant_override("v_separation", roundi(lerpf(6, 10, room)))
 	%HordeHard.custom_minimum_size.y = roundf(lerpf(46, 56, room))
@@ -186,11 +188,12 @@ func _picker_key(key: int, grid: GridContainer, back: Button) -> bool:
 		KEY_LEFT, KEY_RIGHT:
 			if pos >= 0:
 				choices[posmod(pos + (-1 if key == KEY_LEFT else 1), choices.size())].grab_focus()
-			elif grid == %HordeChoices and %HordeHistory.visible:
-				if focused == back:
-					%HordeHistory.grab_focus()
-				else:
-					back.grab_focus()
+			elif horde:
+				var header := [%HordeRandom, back]
+				if %HordeHistory.visible:
+					header.insert(1, %HordeHistory)
+				var step := -1 if key == KEY_LEFT else 1
+				header[posmod(header.find(focused) + step, header.size())].grab_focus()
 		KEY_UP, KEY_DOWN:
 			if horde and focused == %HordeHard:
 				if key == KEY_UP:
@@ -204,6 +207,8 @@ func _picker_key(key: int, grid: GridContainer, back: Button) -> bool:
 				if horde and next >= regular:
 					_hard_column = pos % columns
 					%HordeHard.grab_focus()
+				elif horde and next < 0 and pos == 0:
+					%HordeRandom.grab_focus()
 				elif next < 0 or next >= regular:
 					back.grab_focus()
 				else:
@@ -232,6 +237,9 @@ func _close_book(book: Control, button: Button) -> void:
 
 func handle_key(key: int) -> bool:
 	if %HordePicker.visible:
+		if key == KEY_R:
+			%HordeRandom.pressed.emit()
+			return true
 		if key == KEY_H:
 			%HordeHard.pressed.emit()
 			return true

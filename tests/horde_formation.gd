@@ -12,7 +12,7 @@ func _initialize() -> void:
 
 func check(ok: bool, message: String) -> void:
 	if not ok:
-		if failures < 8:
+		if failures < 32:
 			push_error(message)
 		failures += 1
 
@@ -22,6 +22,8 @@ func inspect(stage: int) -> void:
 	var front: Array[float] = []
 	var first_keys := {}
 	var waiting: Array[Vector3] = []
+	var followers := {}
+	var printshop_wings: Array[float] = []
 	var heights_by_depth: Array[Vector2] = []
 	var place: Dictionary = Game.Campaign.STAGES[stage]
 	var edge: Array = place.ground_edge
@@ -41,17 +43,40 @@ func inspect(stage: int) -> void:
 		var boundary := lerpf(edge[left], edge[left + 1], sample - left)
 		check(v >= boundary - 0.003, "%s: %s feet above painted ground at (%.3f, %.3f), edge %.3f" % [place.id, enemy.kind, u, v, boundary])
 		if place.id == "gate":
-			var stone_road := 0.72 if u < 0.14 or u > 0.86 else 0.64
+			var stone_road := 0.525
 			check(v >= stone_road, "Gate: feet over fence or castle wall")
 		elif place.id == "wharf":
 			check(v >= 0.55 and boundary <= 0.59, "Wharf: feet or boundary outside the paved plaza")
-		if enemy.slot < 0:
-			check(v <= maxf(0.43, boundary) + 0.115, "%s: waiting mob left rear ground" % place.id)
+		if enemy.has("follow_slot"):
+			check(enemy.slot < 0 and not enemy.has("word") and not main.plates.has(enemy.id), "Follower has a plate")
+			check(not followers.has(enemy.follow_slot), "Duplicate follower")
+			followers[enemy.follow_slot] = enemy.id
+			check(v >= boundary - 0.003 and v <= 0.78, "%s: follower outside middle ground" % place.id)
+			var ready: Dictionary = enemy.duplicate()
+			ready.follow_progress = 1.0
+			var end: Transform3D = world._horde_pose(ready)
+			var end_y: float = world.camera.unproject_position(end.origin).y / viewport_size.y
+			check(end_y > 0.74 and end_y < 0.78, "Follower failed to reach approach lane")
+		elif enemy.slot < 0:
+			check(v >= boundary - 0.003 and v <= 0.663, "%s: waiting mob left rear ground" % place.id)
+			if place.id == "printshop":
+				printshop_wings.append(foot.x / viewport_size.x)
+				check(apparent_height / viewport_size.y < 0.12, "Printshop reserve already near attacking size")
 			if place.world == 0:
 				var height := apparent_height / viewport_size.y
-				check(height >= 0.08 and height <= 0.145, "%s: rear unit height %.3f outside station range" % [place.id, height])
+				check(height >= (0.078 if v < 0.55 else 0.08) and height <= 0.145, "%s: rear unit height %.3f outside station range" % [place.id, height])
 			for other in waiting:
-				check(pos.distance_to(other) > 0.1, "Waiting enemies share a position")
+				check(pos.distance_to(other) > 0.1, "%s: waiting enemy %d at berth %d overlaps %s at %s" % [place.id, enemy.id, enemy.berth, other, pos])
+			if enemy.berth < main.game.horde.REAR_X.size() and main.game.combat_time - enemy.entry_time >= main.game.WALK_IN_TIME:
+				check(v <= maxf(world.BACK_WALL_Y, boundary) + 0.065, "%s: distant reserve too far from painted edge" % place.id)
+			var future: Dictionary = enemy.duplicate()
+			future.entry_time = main.game.combat_time - 30.0
+			var advanced: Transform3D = world._horde_pose(future)
+			var later: float = world.camera.unproject_position(advanced.origin).y / viewport_size.y
+			if enemy.berth < main.game.horde.REAR_X.size():
+				check(later >= world.BACK_WALL_Y and later <= 0.663 and pos.distance_to(advanced.origin) > 0.001, "%s: distant reserve stationary or outside rear" % place.id)
+			else:
+				check(later > v and later < 0.75, "%s: reserve did not advance into midfield" % place.id)
 			waiting.append(pos)
 		else:
 			front.append(foot.x / viewport_size.x)
@@ -65,6 +90,9 @@ func inspect(stage: int) -> void:
 				if other.slot >= 0 and other.id != enemy.id:
 					check(not plate.intersects(main.plates[other.id].get_rect()), "Two word plates overlap")
 					check(not plate.intersects(world.face_rect(other.id, 0.0)), "Plate covers another target's face")
+	if place.id == "printshop":
+		check(not printshop_wings.is_empty() and printshop_wings.min() < 0.21 and printshop_wings.max() > 0.79,
+			"Printshop reserves crowded into the middle")
 	front.sort()
 	heights_by_depth.sort()
 	for i in range(1, heights_by_depth.size()):
@@ -73,7 +101,8 @@ func inspect(stage: int) -> void:
 		check(near.y + 0.1 >= far.y, "%s: more distant mob appears larger" % place.id)
 		if far.x - near.x < 0.04:
 			check(absf(near.y - far.y) < far.y * 0.02, "%s: inconsistent size at matching depths" % place.id)
-	check(front.size() >= 3 and front.size() <= 4 and waiting.size() >= 8, "Expected an occupied front and a crowd")
+	check(front.size() == 4 and followers.size() == 4 and waiting.size() + followers.size() >= 8,
+		"%s: expected four active, four following, got %d + %d" % [place.id, front.size(), followers.size()])
 	for i in range(1, front.size()):
 		check(front[i] - front[i - 1] > 0.10, "Approaching enemies crossed in stage %d" % stage)
 
@@ -87,6 +116,26 @@ func floor_ratio(cam: Camera3D, point: Vector3) -> float:
 	return cam.unproject_position(point).y / cam.get_viewport().get_visible_rect().size.y
 
 
+func check_reserve_scale(stage: int) -> void:
+	var world = main.world
+	var place: String = Game.STAGES[stage].id
+	var expected: Vector2 = {"banquet": Vector2(1.15, 1.07), "beacon": Vector2(1.18, 1.09),
+		"paper-shrine": Vector2(1.12, 1.06)}.get(place, Vector2.ONE)
+	var last_height := 0.0
+	for i in range(570, 901):
+		var depth: float = world._depth_at_art_y(i * 0.001)
+		var pose: Transform3D = world._floor_pose(0.5, depth)
+		var factor: float = pose.basis.get_scale().y / world._ground_scale(depth)
+		if i <= 660 or i == 720 or i >= 780 or expected == Vector2.ONE:
+			var target := expected.x if i <= 660 else (expected.y if i == 720 else 1.0)
+			check(is_equal_approx(factor, target), "%s: unexpected size at %d" % [place, i])
+		var feet: Vector2 = world.camera.unproject_position(pose.origin)
+		var top: Vector2 = world.camera.unproject_position(pose * Vector3.UP)
+		var height := feet.y - top.y
+		check(height >= last_height - 0.001, "%s: apparent size decreased at %d" % [place, i])
+		last_height = height
+
+
 func check_contact_routes() -> void:
 	# 保留這一景兩翼實際的起點、路線與地面標記。奇偶各走七個序號，覆蓋全部錯步節奏。
 	var cam: Camera3D = main.world.camera
@@ -98,12 +147,49 @@ func check_contact_routes() -> void:
 		for step in 7:
 			enemy.id = 1 + flank + step * 2
 			var tag := "%s #%d" % [Game.STAGES[main.game.stage_index].id, enemy.id]
+			# 真正的最後一步由判傷倒數驅動，候攻者即使路程很接近也要留在後方。
 			enemy.progress = 0.995
-			var before := floor_ratio(cam, main.world._horde_pose(enemy).origin)
+			enemy.seconds_left = 0.05
+			var held := floor_ratio(cam, main.world._horde_pose(enemy).origin)
+			var before := floor_ratio(cam, main.world._horde_pose(enemy, enemy.id).origin)
 			enemy.progress = 1.0
-			var contact := floor_ratio(cam, main.world._horde_pose(enemy).origin)
+			enemy.seconds_left = 0.0
+			var contact := floor_ratio(cam, main.world._horde_pose(enemy, enemy.id).origin)
+			check(held <= 0.90, "%s crossed into strike range while waiting" % tag)
 			check(before >= 0.99 and before < contact, "%s last step at %.4f" % [tag, before])
 			check(absf(contact - 1.0) < 0.0001, "%s wrong contact height %.4f" % [tag, contact])
+
+
+func check_plate_order() -> void:
+	var g: Game = main.game
+	var front := g.enemies.filter(func(e): return e.slot >= 0)
+	check(front.size() >= 2, "Need two plates for depth check")
+	if front.size() < 2:
+		return
+	front.sort_custom(func(a,b): return main.world.marker_depth(a.id) > main.world.marker_depth(b.id))
+	var far: Dictionary = front[0]
+	var near: Dictionary = front.back()
+	check(main.plates[far.id].get_index() < main.plates[near.id].get_index(), "Near plate behind far plate")
+	for e in front:
+		var expected: StringName = &"NearestPlate" if e.id == near.id else &"WordPlate"
+		if main.world.attack_visible(e.id):
+			expected = &"WarningPlate"
+		check(main.plates[e.id].theme_type_variation == expected, "Distance or attack indication incorrect")
+	# Use two syllables so the first hit pushes the actor back without releasing the lock.
+	far.word = far.word[0] + far.word[0]
+	far.readings = [far.readings[0], far.readings[0]]
+	for key in g.keys_for_enemy(far):
+		check(g.press(key), "Lock key rejected")
+	for frame in 30:
+		main._process(1.0/60.0)
+		check(g.target_id == far.id and far.char_index == 1, "Lock lost after hit")
+		for e in front:
+			if e.id != far.id:
+				check(main.plates[far.id].get_index() > main.plates[e.id].get_index(), "Locked plate below another")
+	for key in g.keys_for_enemy(far):
+		check(g.press(key), "Finishing key rejected")
+	main._process(0.0)
+	check(g.target_id == -1 and not main.plates.has(far.id), "Stale locked plate")
 
 
 func check_signal_contact() -> void:
@@ -123,7 +209,7 @@ func check_signal_contact() -> void:
 	var reached := false
 	for frame in range(1, 2161):
 		trial._process(dt)
-		if g.hp < 3:
+		if g.hp < 5:
 			break
 		if frame % 15 == 0:
 			var card := g.suggested_target()
@@ -141,14 +227,14 @@ func check_signal_contact() -> void:
 		var due := start + g.seconds_left(lead)
 		trial._process(dt)
 		var hit := floor_ratio(cam, actor.global_position)
-		check(g.hp == 2 and is_equal_approx(g.combat_time, start + dt) and is_equal_approx(lead.get("contact_at", -1.0), due),
+		check(g.hp == 4 and is_equal_approx(g.combat_time, start + dt) and is_equal_approx(lead.get("contact_at", -1.0), due),
 			"Signal contact changed hit timing")
 		check(absf(before - 1.0) < 0.01 and absf(hit - 1.0) < 0.015,
 			"Signal chief missed screen bottom before or during damage: %.4f, %.4f" % [before, hit])
 		for i in 10:
 			trial._process(dt)
 		var after := floor_ratio(cam, actor.global_position)
-		check(g.hp == 2 and after < hit - 0.03 and is_equal_approx(g.combat_time, start + 11.0 * dt),
+		check(g.hp == 4 and after < hit - 0.03 and is_equal_approx(g.combat_time, start + 11.0 * dt),
 			"Signal chief did not recoil while play continued")
 		print("Signal chief #10 floor before / hit / recoil: ", [before, hit, after], " hit at ", due)
 		break
@@ -171,7 +257,7 @@ func check_approach(stage: int) -> void:
 	var advanced := {}
 	for frame in 420:
 		main._process(1.0 / 60.0)
-		if main.game.hp < 3:
+		if main.game.hp < 5:
 			break
 		for enemy in main.game.enemies:
 			if enemy.id > 2 or advanced.has(enemy.side):
@@ -201,14 +287,14 @@ func check_approach(stage: int) -> void:
 		if place.id == "wharf":
 			check(card.y >= 0.55 and card.y <= 0.70 and card.z >= 0.07 and card.z <= 0.13, "Wharf: wrong rear depth or scale")
 			check((card.x - 0.5) * side > 0.25 and (card.x - walk.x) * side > 0.02, "Wharf: no inward diagonal from flank")
-		elif place.world == 3:
+		elif place.world == 3 or place.id == "printshop":
 			var u: float = 0.5 + (card.x - 0.5) * view.x / (view.y * main.world.ART_ASPECT)
 			var edge: float = main.world._ground_edge_y(u)
 			check(card.y >= edge - 0.003 and card.y <= edge + 0.115, "%s: first card off rear ground" % place.id)
 			check(card.z >= 0.07 and card.z <= 0.13, "%s: wrong first-card scale" % place.id)
 			check((card.x - 0.5) * side > 0.25 and (card.x - walk.x) * side > 0.02, "%s: no inward approach" % place.id)
 		else:
-			check(card.z >= 0.08 and card.z <= 0.145, "%s: wrong first-card scale" % place.id)
+			check(card.z >= (0.078 if card.y < 0.55 else 0.08) and card.z <= 0.145, "%s: wrong first-card scale" % place.id)
 		check(walk.y > card.y + 0.04 and walk.z > card.z * 1.10, "%s: lit attacker did not grow with depth" % place.id)
 
 
@@ -231,6 +317,7 @@ func check_refills() -> void:
 		game.start_horde(stage)
 		var used := {}
 		var gap := 0.0
+		var distant_total := 0
 		for frame in 900:
 			game.advance(0.1)
 			if frame % 3 == 0 and not game.suggested_target().is_empty():
@@ -238,10 +325,16 @@ func check_refills() -> void:
 			if game.enemies.size() < 10:
 				continue
 			var cards := 0
+			var distant := 0
 			for enemy in game.enemies:
+				if enemy.slot < 0 and not enemy.has("follow_slot") and enemy.berth < game.horde.REAR_X.size():
+					distant += 1
 				if enemy.slot >= 0:
 					used[enemy.route_to] = true
 					cards += 1
+			if frame >= 150:
+				distant_total += distant
+				check(game.enemies.size() >= 23 and game.enemies.size() <= 32 and distant >= 6, "Stage %d density %d far %d" % [stage, game.enemies.size(), distant])
 			samples += 1
 			if cards == 4:
 				full += 1
@@ -249,6 +342,8 @@ func check_refills() -> void:
 			else:
 				gap += 0.1
 				longest_gap = maxf(longest_gap, gap)
+		print("Stage ", stage, " mean distant reserve ", distant_total / 750.0)
+		check(distant_total >= 750 * 8, "Stage %d left the backdrop empty" % stage)
 		check(game.state == "combat" and game.kills > 35, "Refill trial stopped typing early")
 		check(used.size() > 4, "Stage %d kept the same four destinations" % stage)
 	var fraction := float(full) / maxi(samples, 1)
@@ -308,6 +403,11 @@ func check_printshop_flanks() -> void:
 	var world = main.world
 	var cam: Camera3D = world.camera
 	var view := cam.get_viewport().get_visible_rect().size
+	# 量固定投影下的落腳點。題目鍵數會改變受傷時間，排除當幀的鏡頭震動。
+	var hurt: float = world._hurt_left
+	world._hurt_left = 0.0
+	world._pose_stage(main.game.stage_index)
+	world._hurt_left = hurt
 	var nearest := INF
 	for kind: String in Game.Campaign.WALKING_BOSSES:
 		var actor := preload("res://scripts/station_creature.gd").new()
@@ -367,6 +467,10 @@ func run() -> void:
 		check(main.game.horde != null and main.game.stage_index == Game.Campaign.stage_for_id("gate"), "Gate practice entry failed")
 	if "--horde-wharf" in OS.get_cmdline_user_args():
 		check(main.game.horde != null and main.game.stage_index == Game.Campaign.stage_for_id("wharf"), "Wharf practice entry failed")
+	seed(314)
+	main.game.start_horde(0)
+	tick(3.0)
+	check_plate_order()
 	for stage in Game.STAGES.size():
 		seed(314 + stage)
 		main.world.reset()
@@ -374,6 +478,7 @@ func run() -> void:
 		var gate := stage == Game.Campaign.stage_for_id("gate")
 		var capture := "--capture-formation" in OS.get_cmdline_user_args()
 		tick(1.6)
+		check_reserve_scale(stage)
 		check_contact_routes()
 		if stage == Game.Campaign.stage_for_id("last-train"):
 			check_signal_chief()
@@ -401,12 +506,20 @@ func run() -> void:
 			check(root.get_texture().get_image().save_png(path) == OK, "Capture failed")
 		# Clear all four original cards in quick succession and inspect their replacements.
 		var front := {}
+		var next := {}
 		for enemy in main.game.enemies:
+			if enemy.has("follow_slot"):
+				next[enemy.id] = enemy.follow_slot
 			if enemy.slot >= 0:
 				front[enemy.id] = main.game.keys_for_enemy(enemy)
 		for keys: Array in front.values():
 			for key in keys:
 				main.game.press(key)
+		for enemy in main.game.enemies:
+			if next.has(enemy.id):
+				check(enemy.slot == next[enemy.id] and enemy.has("word"), "Missed immediate handoff")
+				next.erase(enemy.id)
+		check(next.is_empty(), "Follower vanished")
 		tick(2.1)
 		inspect(stage)
 		# Fill the ordinary queue, then send six reinforcements through the burst scheduler.
@@ -416,13 +529,20 @@ func run() -> void:
 		g.horde.burst_left = g.horde.BURST_SIZE
 		g.horde.next_spawn = g.combat_time
 		tick(1.9)
-		check(g.enemies.size() == g.horde.QUEUE_LIMIT, "Burst did not fill all 30 positions")
+		check(g.enemies.size() == g.horde.QUEUE_LIMIT, "Burst did not fill all 32 positions")
 		inspect(stage)
 		if stage == Game.Campaign.FINAL_STAGE:
 			check_printshop_flanks()
-	for stage in Game.Campaign.FINAL_STAGE:
+			var original_size := root.size
+			root.size = Vector2i(roundi(720 * main.world.MIN_VIEW_ASPECT), 720)
+			await process_frame
+			main._process(0.0)
+			check_printshop_flanks()
+			root.size = original_size
+			await process_frame
+	for stage in Game.STAGES.size():
 		var place: Dictionary = Game.Campaign.STAGES[stage]
-		if place.world == 0 or place.id == "wharf" or place.world == 3:
+		if place.world == 0 or place.has("plaza_marks"):
 			check_approach(stage)
 	await create_timer(1.1).timeout
 	main.queue_free()

@@ -231,11 +231,12 @@ func check_history(row: Dictionary) -> void:
 		row.reason = ["retry", "defeat", "title", "exit"][i % 4]
 		row.time = "2026-12-13 12:31:%02d" % i
 		check(history.append(row), "Reason or retention failure")
-	var digest := FileAccess.get_sha256(path)
-	check(not stale.append(row) and FileAccess.get_sha256(path) == digest, "Replaced external changes")
+	var another := row.duplicate(true)
+	another.time = "2026-12-13 12:32:00"
+	check(stale.append(another), "Concurrent campaign write failed")
 	history.load_history(path)
-	check(history.entries.size() == History.LIMIT and history.entries[0].time == row.time
-		and history.entries[-1].time.ends_with("31:00"), "Incorrect retention order")
+	check(history.entries.size() == History.LIMIT and history.entries[0].time == another.time
+		and history.entries[1].time == row.time and history.entries[-1].time.ends_with("31:01"), "Incorrect retention order")
 	for field in ["characters", "start_stage", "form", "active_seconds", "start_boss", "reason"]:
 		var bad := row.duplicate(true)
 		bad[field] = -1
@@ -243,14 +244,77 @@ func check_history(row: Dictionary) -> void:
 	var corrupt := JSON.parse_string(FileAccess.get_file_as_string(path)) as Dictionary
 	corrupt.entries[-1].timeline[0].boss_chars = -1
 	check(History.Save.write(corrupt, path) == OK, "Test history write failed")
-	digest = FileAccess.get_sha256(path)
+	var digest := FileAccess.get_sha256(path)
 	history.load_history(path)
 	check(history.entries.is_empty() and not history.append(row) and FileAccess.get_sha256(path) == digest,
 		"Corrupt history overwritten")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
+func check_act_heal() -> void:
+	for stage in Campaign.FINAL_STAGE:
+		for initial in [1, 2, 3]:
+			var g := Game.new()
+			g.restore(checkpoint(stage))
+			g.hp = initial
+			g.boss_phase = "hurt"
+			g.boss_hp = 0
+			g.boss_phase_left = 0.01
+			g.advance(0.02)
+			var expected: int = mini(3, initial + 1) if stage in [2, 5, 8, 11] else initial
+			check(g.stage_index == stage + 1 and g.hp == expected, "HP after stage %d from %d" % [stage, initial])
+			check(g.recovered_hp == (expected > initial), "Incorrect recovery notice")
+			g.advance(g.travel_duration + 0.1)
+			check(g.hp == expected, "Duplicate recovery")
+
+
+func check_adaptive() -> void:
+	var mob := {"characters":6, "mob_chars":6, "boss_chars":0, "active_seconds":10.0, "effective_keys":20}
+	var boss := {"characters":6, "mob_chars":0, "boss_chars":6, "active_seconds":10.0, "effective_keys":16}
+	var g := Game.new()
+	g.remember_campaign([{"timeline":[mob]}, {"timeline":[boss]}])
+	g.start()
+	check(g.pace.ability() == 2.0 and is_equal_approx(g.boss_pace.ability(), 1.6), "Separate replay speeds")
+	check(g.approach_seconds < 25.0 and g.pace.spawn_factor() < 1.0, "Replay pressure missing in 1-1")
+	var walk := g.approach_seconds
+	for i in 8:
+		var before := g.pace.ability()
+		g.pace.advance(1.0)
+		g.pace.finish(3)
+		check(g.pace.ability() > before and g.approach_seconds == walk, "Per-character adjustment")
+	check(g.pace.ability() == 3.0, "Old history still weighted")
+	g.restore(checkpoint(0))
+	g.advance(g.boss_phase_left)
+	var limit := g.boss_time_limit
+	type_char(g)
+	check(limit > 0.0 and limit == g.boss_time_limit, "Deadline changed mid-sentence")
+	g.start_horde(1)
+	check(g.pace.ability() == 0.0 and g.pace.spawn_factor() == 1.0, "Campaign leaked into horde")
+
+
+func check_horde_seed() -> void:
+	var g := Game.new()
+	g.remembered_horde_rate = 0.79
+	var row := {"characters": 8, "mob_chars": 8, "boss_chars": 0, "active_seconds": 10.0, "effective_keys": 20}
+	var history := [{"time": "2026-12-18 11:44:39", "timeline": [row]}]
+	g.remember_campaign(history)
+	g.start_horde(0)
+	check(is_equal_approx(g.horde.rate, 1.7), "Opening missed campaign speed")
+	g.horde_sample_time = "2026-12-18 12:00:00"
+	g.remembered_horde_rate = 2.4
+	g.remember_campaign(history)
+	check(g.remembered_horde_rate == 2.4, "Older campaign overrode horde")
+	history[0].time = "2026-12-18 12:01:00"
+	row.characters = 7
+	row.mob_chars = 7
+	g.remember_campaign(history)
+	check(g.remembered_horde_rate == 2.4, "Seven characters overrode horde")
+
+
 func run() -> void:
+	check_horde_seed()
+	check_act_heal()
+	check_adaptive()
 	check_modes()
 	check(replay_wave(false) == replay_wave(true), "Recording changed input, spawn, damage or RNG")
 	check_boss_resume()

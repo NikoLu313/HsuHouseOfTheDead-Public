@@ -95,9 +95,9 @@ func check_input() -> void:
 	check(g.press(g.keys()[0]), "Unfinished word did not lock")
 	var partial: Dictionary = g.recorder.snapshot()
 	check(partial.correct == 5 and partial.effective_keys == 3 and partial.kills == 1, "Unfinished input inflated totals")
-	check(partial.slowdowns > 0 and partial.added_seconds > 0, "Missed the late first key and reserved time")
+	check(partial.slowdowns == 0, "Late first key triggered protection")
 	var bucket: Dictionary = partial.timeline[0]
-	check(bucket.added_slow > 0 and bucket.slowdowns == 1 and bucket.fast_drops == 0, "Word relief misclassified")
+	check(bucket.added_slow == 0 and bucket.added_lock == 0 and bucket.slowdowns == 0 and bucket.fast_drops == 0, "Word relief misclassified")
 	check(is_equal_approx(bucket.added_refill + bucket.added_lock + bucket.added_slow + bucket.added_hit,
 		partial.added_seconds), "Extensions do not balance")
 	# The report may be serialized while a letter is still locked.
@@ -107,6 +107,30 @@ func check_input() -> void:
 	for row in partial.timeline:
 		for value in row.values():
 			check(typeof(value) in [TYPE_INT, TYPE_FLOAT], "Unexpected non-numeric timeline sample")
+
+
+func check_lunges() -> void:
+	for stage in Game.STAGES.size():
+		var g := new_round(stage, true)
+		g.advance(2.0)
+		g.advance(g.seconds_left(g.attacking_enemy()) - 0.51)
+		check(g.recorder.snapshot().lunges == 0, "Counted a windup")
+		for i in 20:
+			g.advance(0.01)
+		for key in g.keys():
+			g.press(key)
+		var s := g.recorder.snapshot()
+		check(s.lunges == 1 and s.hits == 0 and s.kills == 1, "Interrupted lunge not counted once")
+		g.advance(600.0)
+		s = g.recorder.snapshot()
+		var total := 0
+		for row in s.timeline:
+			total += row.lunges
+		check(total == 6 and s.lunges == 6 and s.hits == 5, "Lost lunge on long frame")
+	var rec := Recorder.new(1.0, 1.0)
+	rec.advance_front(10.2, 10.2, {"id": 1, "seconds_left": 10.2}, 0.5)
+	var windows: Array = rec.snapshot().timeline
+	check(windows[0].lunges == 1 and windows[1].lunges == 0, "Lunge crossed interval")
 
 
 func check_timeline() -> void:
@@ -126,9 +150,9 @@ func check_timeline() -> void:
 	var hits := 0
 	for row in end.timeline:
 		hits += int(row.hits)
-	check(g.state == "defeat" and end.hits == 3 and hits == 3, "Missed damage or lethal hit")
-	check(end.damage.size() == 3 and end.damage[0].before == end.damage[0].after, "Missing first hit")
-	check(end.damage[1].before > end.damage[1].after and end.damage[2].after == end.rate, "Bad hit rate change")
+	check(g.state == "defeat" and end.hits == 5 and hits == 5, "Missed damage or lethal hit")
+	check(end.damage.size() == 5 and end.damage[0].before == end.damage[0].after, "Missing first hit")
+	check(end.damage[1].before > end.damage[1].after and end.damage[-1].after == end.rate, "Bad hit rate change")
 	check(is_equal_approx(end.seconds, g.combat_time) and is_equal_approx(end.seconds, end.wait_seconds + end.active_seconds), "Time continued after defeat")
 	check(s.hits < end.hits and s.timeline.size() == 2, "A later event rewrote a previous snapshot")
 	g.start_horde(1)
@@ -234,12 +258,59 @@ func check_candidate() -> void:
 	check(previous > 12.0, "Candidate stopped after its first wave")
 
 
+func check_full_character() -> void:
+	for stage in Game.STAGES.size():
+		var g := new_round(stage, true)
+		g.advance(4.0)
+		check(g.hp == 5, "Horde must open with five HP")
+		var front := g.attacking_enemy()
+		var keys := g.keys()
+		check(keys.size() >= 2, "Missing tone")
+		front.seconds_left = 0.95
+		var foot: float = front.progress
+		for i in keys.size() - 1:
+			check(g.press(keys[i]), "Prefix rejected")
+			check(g.target_id == front.id and g.kills == 0 and g.score == 0, "Prefix struck enemy")
+			check(front.seconds_left == 0.95 and front.progress == foot, "Prefix changed attack timing")
+		check(not g.press("?") and g.backspace(), "Correction failed")
+		check(g.press(keys[-2]) and front.seconds_left == 0.95, "Retype delayed attack")
+		g.advance(0.25)
+		check(is_equal_approx(front.seconds_left, 0.70) and front.progress > foot, "Locked attack stopped")
+		check(g.press(keys[-1]) and g.kills == 1 and not g.enemies.has(front), "Tone did not clear target")
+		var next := g.attacking_enemy()
+		next.seconds_left = 0.10
+		var other: Dictionary = g.enemies.filter(func(e): return e.slot >= 0 and e.id != next.id).front()
+		check(g.press(other.first_key) and g.attacking_enemy().id == next.id, "Lock redirected attack")
+		g.advance(0.11)
+		check(g.hp == 4 and g.target_id == other.id and g.typed.size() == 1, "Partial input blocked hit or lost lock")
+		var bucket: Dictionary = g.recorder.snapshot().timeline[0]
+		check(bucket.added_lock == 0 and bucket.added_slow == 0, "Partial input added time")
+		g.start()
+		check(g.hp == 3, "Horde health leaked into campaign")
+
+
+func check_density() -> void:
+	var rec := Recorder.new(1.5, 1.5)
+	rec.crowd = Vector3i(10, 8, 4)
+	rec.advance(9.0, 9.0, true)
+	rec.crowd = Vector3i(0, 15, 5)
+	rec.advance(12.0, 3.0, true)
+	var row := rec.snapshot()
+	check(row.far_avg == 7.5 and row.mid_avg == 9.75 and row.near_avg == 4.25, "Weighted crowd counts")
+	check(row.far_empty_seconds == 3.0 and row.timeline[0].far_empty_seconds == 1.0
+		and row.timeline[1].far_empty_seconds == 2.0, "Empty seconds split at boundary")
+	check(rec.snapshot().timeline[0].far_avg == 9.0, "Snapshot changed density sums")
+
+
 func run() -> void:
+	check_density()
+	check_full_character()
 	for stage in [0, 3, 6]:
 		var inputs: Array[String] = []
 		var baseline := replay(stage, false, inputs)
 		check(baseline == replay(stage, true, inputs), "Recorder changed gameplay in stage %d" % stage)
 	check_input()
+	check_lunges()
 	check_timeline()
 	check_burst(false)
 	check_burst(true)

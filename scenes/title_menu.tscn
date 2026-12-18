@@ -489,6 +489,12 @@ text = "選擇關卡"
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.91, 0.68, 0.45, 1)
 
+[node name="HordeRandom" type="Button" parent="HordePicker/Sheet/Content/Header"]
+unique_name_in_owner = true
+text = "隨機選關　R"
+tooltip_text = "從全部 13 關隨機開始，包含無字印刷所"
+mouse_default_cursor_shape = 2
+
 [node name="HordeHistory" type="Button" parent="HordePicker/Sheet/Content/Header"]
 unique_name_in_owner = true
 visible = false

@@ -1,6 +1,14 @@
 // Both the projected scenery and the gallery use original artwork UVs.
 // Specialize before the graphics driver compiles a program. A uniform alone
 // still makes the driver compile the branches for all thirteen paintings.
+#if SCENERY_ID >= 6 && SCENERY_ID < 12
+uniform sampler2D motion_regions : filter_linear, repeat_disable;
+
+float region_alpha(vec2 pos) {
+	return texture(motion_regions, pos / vec2(1440.0,810.0)).a;
+}
+#endif
+
 #if SCENERY_ID < 3
 #include "res://assets/scenery/station.gdshaderinc"
 #elif SCENERY_ID < 6
@@ -21,7 +29,11 @@ uniform float omen = 0.0;
 
 vec3 scenery_color(sampler2D art, vec2 uv) {
 	if (movement <= 0.0 || location_index < 0) {
+		#if SCENERY_ID == 3
+		return texture(art, gate_art_uv(uv)).rgb;
+#else
 		return texture(art, uv).rgb;
+#endif
 	}
 #if SCENERY_ID < 3
 	return station_scene(art, uv, SCENERY_ID, clock_s, movement);
